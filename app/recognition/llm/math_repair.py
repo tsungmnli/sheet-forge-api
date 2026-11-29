@@ -14,7 +14,7 @@ from .blocks import inline_at
 from .read import ReadParseError, _loads, vocab_text
 from .repair import _CTRL, _CTRL_RE
 
-PROMPT_VERSION = "repair_v1"
+PROMPT_VERSION = "repair_v2"
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / (PROMPT_VERSION + ".md")
 MAX_OUTPUT = 2000
 

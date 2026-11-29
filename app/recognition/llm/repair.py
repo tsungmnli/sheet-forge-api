@@ -1,8 +1,8 @@
 """B5-3a-1: 읽기 결과 후처리 (설계 6.4의 0번, LLM 호출 없음). 키트 normalize.py를 이식했고 이스케이프 복구를 더했다.
 0) math 조각의 latex에서 제어문자(탭·폼피드·백스페이스·CR·LF)를 역슬래시 명령으로 되돌린다(모델이 JSON에서 역슬래시를 한 번만 써서 text 명령이 탭+ext로 풀리는 식의 경우).
 1) text 조각 안의 독립된 영문 한 글자(변수)를 math 조각으로 뺀다.
-2) math 조각 안의 한글을 text 조각으로 뺀다.
-3) 이웃한 같은 종류의 조각을 합치고 빈 조각을 지운다. 줄 끝에서 쪼개진 문단을 합친다.
+2) math 조각 안의 한글을 text 조각으로 뺀다. 단, 분수·근호·첨자처럼 { } 안에 한글이 들면(예: \frac{(거리)}{(시간)}) 쪼개면 식이 깨지므로 통째로 둔다.
+3) 이웃한 같은 종류의 조각을 합치고 빈 조각을 지운다. 줄 끝에서 쪼개진 문단을 합친다(수식만 있는 줄과 (가)·(1) 항목 줄은 합치지 않는다).
 상자·표 안의 조각도 같은 방식으로 고친다(문단 합치기는 stem 문단과 상자 줄에만 적용하고, 상자·표를 넘어 합치지 않는다).
 입력은 {"stem":[{"inlines":[...]}], "choices":[{"inlines":[...]}]|None, ...} 이고 제자리에서 고친다. 고친 조각 수를 돌려준다(내용 없이 숫자만 ocr_meta에 남긴다)."""
 import re
@@ -76,6 +76,23 @@ _TEXTCMD = re.compile(r"\\(?:text|mathrm|mbox)\{([^{}]*)\}")
 _NESTED_TEXT = re.compile(r"\\(text|mathrm|mbox)\{([^{}]*)\\(?:text|mathrm|mbox)\{([^{}]*)\}([^{}]*)\}")
 
 
+_SHELL = re.compile(r"\\(?:text|mathrm|mbox)$")
+
+
+def _hangul_in_structure(latex):
+    """한글이 수식 구조의 { } 안에 있는가. 맨 바깥의 \text{..} 같은 껍데기 안은 구조로 치지 않는다(껍데기는 벗겨도 식이 안 깨진다)."""
+    stack = []
+    for i, c in enumerate(latex):
+        if c == "{":
+            shell = not stack and _SHELL.search(latex[:i].rstrip())
+            stack.append("shell" if shell else "struct")
+        elif c == "}":
+            if stack: stack.pop()
+        elif "struct" in stack and _HANGUL.match(c):
+            return True
+    return False
+
+
 def _flatten_text(latex):
     prev = None
     while prev != latex:
@@ -85,8 +102,8 @@ def _flatten_text(latex):
 
 def _split_hangul(latex):
     latex = _flatten_text(latex)
-    if _BOX.search(latex) or "\\begin{" in latex:
-        # cases 같은 환경이 쪼개지지 않도록 통째로 한 math로 둔다(수식 안 한글은 변환기가 작게 표시, 경고만)
+    if _BOX.search(latex) or "\\begin{" in latex or _hangul_in_structure(latex):
+        # cases 같은 환경이나 분수 속 한글이 쪼개지지 않도록 통째로 한 math로 둔다(수식 안 한글은 변환기가 작게 표시, 경고만)
         return [_m(_BOX.sub(lambda m: "\\text{" + (m.group(1) or m.group(2)) + "}", latex))]
     if not _HANGUL.search(latex):
         return [_m(latex)]
@@ -133,7 +150,8 @@ def _fix_inlines(inl):
     return new, changed
 
 
-_MARK = re.compile(r"^\s*(?:[ㄱ-ㅎ]\s*[.．]|\(\s*단|<\s*보기\s*>\s*$)")
+# (가)·(1) 항목은 뒤에 공백이 올 때만 표식으로 본다("(가)에 알맞은 수는?"처럼 조사가 붙으면 문장의 이어짐이다)
+_MARK = re.compile(r"^\s*(?:[ㄱ-ㅎ]\s*[.．]|\(\s*단|<\s*보기\s*>\s*$|\(\s*(?:[가-하]|\d{1,2})\s*\)(?=\s))")
 _END = re.compile(r"[.?!)\]”\"'…]\s*$")
 
 
@@ -142,13 +160,15 @@ def _plain(inl): return "".join(i["v"] if i["t"] == "text" else "§" for i in in
 
 def _merge_paragraphs(paras):
     """사진의 줄 끝에서 쪼개진 문단을 잇는다. 앞 문단이 한글 낱말로 끝나(문장이 안 끝남) 마지막 조각이 text이고,
-    뒤 문단이 보기 기호(ㄱ.)·(단,·<보기> 제목으로 시작하지 않으면 한 문단으로 합친다."""
+    뒤 문단이 보기 기호(ㄱ.)·(단,·<보기> 제목·(가)·(1) 항목으로 시작하지 않고 수식만 있는 줄도 아니면 한 문단으로 합친다."""
     out, n = [], 0
     for p in paras:
         if out and is_para(out[-1]) and is_para(p):
             prev, cur = out[-1]["inlines"], p["inlines"]
             pt, ct = _plain(prev), _plain(cur)
-            if prev and cur and prev[-1]["t"] == "text" and pt.strip() and not _END.search(pt) and not _MARK.match(ct):
+            math_only = not ct.replace("§", "").strip()   # 가운데 놓인 식 한 줄
+            if prev and cur and prev[-1]["t"] == "text" and pt.strip() and not _END.search(pt) and not _MARK.match(ct) \
+                    and not math_only:
                 out[-1]["inlines"] = _merge(prev + [_t(" ")] + cur); n += 1
                 continue
         out.append(p)
@@ -166,4 +186,4 @@ def normalize_read(obj):
     for blk in obj.get("stem") or []:
         if blk.get("type") == "box":
             n += _merge_paragraphs(blk["paragraphs"])
-    return n
+    return n

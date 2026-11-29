@@ -1,6 +1,6 @@
 """그림 AI 복원: 마스터 프롬프트 + 선생님 한 줄 메모 -> 이미지 모델 1회 -> 새 그림.
 
-프롬프트(figure_master_v1)는 모델 비교 도구의 'M 마스터 + 한 줄 메모' 조건에서 옮겼다. 문장을 고치면 버전을 올린다.
+프롬프트(figure_master_v1~)는 모델 비교 도구의 'M 마스터 + 한 줄 메모' 조건에서 옮겼다. 문장을 고치면 버전을 올린다.
 비교 도구처럼 생성 설정(해상도·온도 등)과 안전 설정은 보내지 않는다. 결과는 틀릴 수 있어 자동으로 적용하지 않는다."""
 import re
 from pathlib import Path
@@ -8,7 +8,7 @@ from pathlib import Path
 from .. import meter
 from ..ports import LlmLimits
 
-PROMPT_VERSION = "figure_master_v1"
+PROMPT_VERSION = "figure_master_v2"
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / (PROMPT_VERSION + ".md")
 MAX_MEMO = 300
 _BLANK = re.compile(r"_{3,}")   # 메모 칩의 빈칸(___). 채우지 않은 채로 AI에 보내지 않는다

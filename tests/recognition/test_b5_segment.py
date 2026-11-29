@@ -35,7 +35,7 @@ ONE = json.dumps({"problems": [{"number": "3", "box_2d": [100, 50, 300, 480],
 class SegmentTest(unittest.TestCase):
     def test_prompt_file_is_the_confirmed_one(self):
         text = load_prompt()
-        self.assertEqual(PROMPT_PATH.name, "segment_v2.md")
+        self.assertEqual(PROMPT_PATH.name, "segment_v3.md")
         for key in ("box_2d", "choices_box_2d", "figure_box_2d", "[ymin, xmin, ymax, xmax]"):
             self.assertIn(key, text)
         self.assertNotIn("\r", text)

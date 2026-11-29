@@ -1,11 +1,11 @@
-"""B5-5c: read_v6 프롬프트와 읽기 스키마의 box·table 블록 (LLM 호출 없음)."""
+"""B5-5c~: read_v8 프롬프트와 읽기 스키마의 box·table 블록 (LLM 호출 없음)."""
 from app.recognition.llm.read import PROMPT_PATH, PROMPT_VERSION, load_prompt
 from app.recognition.llm.schemas import READ_SCHEMA
 
 
 def test_prompt_version_and_placeholder():
-    assert PROMPT_VERSION == "read_v6"
-    assert PROMPT_PATH.name == "read_v6.md"
+    assert PROMPT_VERSION == "read_v8"
+    assert PROMPT_PATH.name == "read_v8.md"
     assert PROMPT_PATH.read_text(encoding="utf-8").count("{{VOCAB}}") == 1
     text = load_prompt()
     assert "{{VOCAB}}" not in text and "\r" not in text
@@ -27,3 +27,15 @@ def test_schema_stem_blocks():
     assert blocks["box"]["properties"]["paragraphs"]["items"]["required"] == ["inlines"]
     assert blocks["table"]["required"] == ["type", "rows"]
     assert blocks["table"]["properties"]["rows"]["items"]["items"]["items"]["required"] == ["t", "v", "latex"]   # 행 -> 칸 -> 조각
+
+
+def test_prompt_keeps_blanks_hangul_formula_and_display_lines():
+    text = load_prompt()
+    assert "□" in text and "(   )" in text
+    assert "\\\\frac{\\\\text{(거리)}}{\\\\text{(시간)}}" in text and "절대 math에 넣지 않는다" not in text
+    assert "수식만 있는 줄(3번 규칙)" in text
+
+
+def test_prompt_turns_figure_choices_into_one_figure():
+    text = load_prompt()
+    assert "figure_choices" in text and "그림을 글로 설명하지 않는다" in text

@@ -121,7 +121,7 @@ class ReadTest(unittest.TestCase):
         self.assertEqual(r.content["choices"], {"items": [[{"t": "math", "latex": "3"}]], "layout": "auto"})
         self.assertEqual(r.content["figures"], [])
         m = r.meta
-        self.assertEqual((m["engine"], m["tier"], m["model"], m["prompt"], m["retried"]), ("llm", "default", "lite", "read_v6", False))
+        self.assertEqual((m["engine"], m["tier"], m["model"], m["prompt"], m["retried"]), ("llm", "default", "lite", "read_v8", False))
         self.assertEqual((m["math_repaired"], m["math_failed"], m["math_warnings"]), (0, [], []))
         self.assertEqual([u["call"] for u in m["usage"]], ["read"])
         self.assertNotIn("값을", json.dumps(m, ensure_ascii=False))
@@ -132,7 +132,7 @@ class ReadTest(unittest.TestCase):
         self.assertEqual(len(c.calls), 2)
         self.assertIsNone(c.calls[1][1])                       # 수리 호출은 이미지 없음
         self.assertEqual(r.content["stem"][0]["inlines"][1], {"t": "math", "latex": "GOOD1"})
-        self.assertEqual((r.meta["math_repaired"], r.meta["math_failed"], r.meta["repair_prompt"]), (1, [], "repair_v1"))
+        self.assertEqual((r.meta["math_repaired"], r.meta["math_failed"], r.meta["repair_prompt"]), (1, [], "repair_v2"))
         self.assertEqual([u["call"] for u in r.meta["usage"]], ["read", "repair"])
 
     def test_unrepaired_math_is_kept_and_listed_without_latex(self):

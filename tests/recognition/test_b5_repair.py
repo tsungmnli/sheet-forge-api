@@ -60,6 +60,20 @@ class RepairTest(unittest.TestCase):
         _, flat, _ = run([T("앞 문장이 수식으로 끝난다 "), M("x+1")], [T("다음 문장")])
         self.assertEqual(len(flat), 2)
 
+    def test_hangul_inside_structure_stays_one_math(self):
+        _, flat, _ = run([T("속력은 "), M("\\frac{\\text{(거리)}}{\\text{(시간)}}"), T("이다")])
+        self.assertEqual(flat[0], [("text", "속력은 "), ("math", "\\frac{\\text{(거리)}}{\\text{(시간)}}"), ("text", "이다")])
+        _, flat, _ = run([M("\\sqrt{넓이}")])
+        self.assertEqual(flat[0], [("math", "\\sqrt{넓이}")])
+
+    def test_display_math_and_item_lines_stay_separate(self):
+        _, flat, _ = run([T("다음 식에서")], [M("2x+3=7")], [T("일 때 x의 값은?")])
+        self.assertEqual(len(flat), 3)
+        _, flat, _ = run([T("다음 조건을 만족한다")], [T("(가) "), M("a>0")], [T("(나) "), M("b<0")])
+        self.assertEqual(len(flat), 3)
+        _, flat, _ = run([T("다음 표에서")], [T("(가)에 알맞은 수는?")])
+        self.assertEqual(len(flat), 1)
+
     def test_choices_are_fixed_and_none_is_ok(self):
         n, _, obj = run([T("문제")], choices=[[T("값은 "), M("\x0crac{1}{2}")]])
         self.assertEqual(n, 1)
