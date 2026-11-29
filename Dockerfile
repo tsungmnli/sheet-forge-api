@@ -22,7 +22,7 @@ COPY assets ./assets
 COPY alembic.ini ./
 COPY migrations ./migrations
 # 운영에서 kubectl exec로 초대·비밀번호 재설정을 하려고 이 두 스크립트만 넣는다.
-COPY scripts/invite.py scripts/reset_password.py ./scripts/
+COPY scripts/invite.py scripts/reset_password.py scripts/set_role.py ./scripts/
 
 RUN useradd --system --uid 10001 --no-create-home app
 USER 10001

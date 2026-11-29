@@ -9,6 +9,7 @@ tests
 scripts/*
 !scripts/invite.py
 !scripts/reset_password.py
+!scripts/set_role.py
 smoke
 docs
 deploy
