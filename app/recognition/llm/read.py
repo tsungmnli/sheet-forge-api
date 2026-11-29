@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 from ...export.math import vocab as V
+from .. import meter
 from ..ports import LlmLimits
 from .repair import normalize_read
 from .schemas import READ_SCHEMA
@@ -188,10 +189,12 @@ def parse_read_json(text: str) -> dict:
 def read_crop(client, model: str, crop: bytes, *, long_side: int = READ_LONG_SIDE, limits: LlmLimits | None = None):
     """(정규화한 읽기 결과 dict, LlmResult, 고친 조각 수)를 돌려준다. LlmResult는 usage_events 기록용(B5-3c)."""
     limits = limits or LlmLimits(max_output_tokens=DEFAULT_MAX_OUTPUT)
-    result = client.generate(model, shrink_for_segment(crop, long_side), load_prompt(), READ_SCHEMA, limits)
+    with meter.labeled("read"):
+        result = client.generate(model, shrink_for_segment(crop, long_side), load_prompt(), READ_SCHEMA, limits)
     try:
         obj = parse_read_json(result.text)
     except ReadParseError as e:
+        meter.mark_unusable()
         # 응답 내용은 남기지 않고, 어떻게 깨졌는지만 알린다(진단용)
         raise ReadParseError(f"{e} finish={result.finish_reason} out={result.output_tokens} think={result.thinking_tokens} chars={len(result.text)}") from None
     return obj, result, normalize_read(obj)

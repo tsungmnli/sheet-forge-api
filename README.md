@@ -150,6 +150,16 @@ docker build -t sheet-forge-api .
 | `MAX_BODY_BYTES` | 32MB | 요청 하나의 크기. 올리면 앞단 프록시의 본문 제한도 같이 올리세요 |
 | `WORKER_POLL_S` | 2 | 작업자가 새 작업을 확인하는 간격(초) |
 | `MAINTENANCE_INTERVAL_S` | 86400 | 휴지통·원본 사진 정리 간격(초). 0이면 정기 정리 안 함 |
+| `FIGURE_MODEL`, `FIGURE_TIMEOUT_S` | `gemini-3-pro-image`, 180 | 그림 AI 복원에 쓰는 이미지 모델과 제한 시간(초). 호출마다 과금(키는 `LLM_API_KEY`) |
+| `DAILY_REDRAW_LIMIT` | 20 | 하루 그림 AI 복원 횟수(한국 시간 기준). 0이면 막음 |
+| `MODEL_PRICES` | (없음) | 비용 계산용 모델 단가(100만 토큰당 USD). `모델=입력/출력[/이미지출력]`을 `;`로 이음. 코드 기본값에 `gemini-3-pro-image`·`gemini-3.5-flash-lite`·`gemini-3.8-flash`(2026-11 가격표)가 있고, 같은 모델을 적으면 이 값이 이김. 단가 없는 모델은 비용에서 빠짐. 비용은 **호출을 기록할 때의 단가로 저장**되므로 단가를 바꿔도 과거 비용은 그대로이고, 바꾼 단가는 **작업자를 다시 시작한 뒤** 기록부터 적용됨. 비용은 개발자 화면에만 USD로 표시 |
+| `LLM_SAFETY_THRESHOLD` | `BLOCK_NONE` | Gemini 안전 필터 수준(`BLOCK_ONLY_HIGH`, `BLOCK_MEDIUM_AND_ABOVE`). 비우면 공급자 기본 |
+| `SEGMENT_IMAGE_LONG_SIDE` | 1500 | 문제 칸 분할 호출에 보내는 이미지의 긴 변(px) |
+| `MAX_USAGE_CSV_ROWS` | 50000 | 사용량 CSV 한 번에 내려받는 최대 줄 수 |
+| `DEFAULT_OWNER_ID` | `owner_default` | 로그인을 끈 개발·테스트에서 쓰는 단일 소유자 |
+| `FIGURE_ENGINE` | (`RECOGNITION_ENGINE`을 따름) | 그림 AI 복원만 `fake`/`real`로 따로 정함. 개발에서 읽기는 real, 그림은 fake로 두면 과금 없이 화면을 만들 수 있음 |
+| `FAKE_REDRAW_MARK`, `FAKE_REDRAW_TOKENS`, `FAKE_REDRAW_DELAY_MS`, `FAKE_REDRAW_FAIL` | true, false, 0, (없음) | 가짜 그림 복원(개발용): 미리보기 테두리, 대략값 토큰 기록(`model=fake`), 지연(ms), 일부러 실패시킬 종류(`blocked`·`timeout` 등) |
+| `EMBED_WORKER` | (없음) | `1`이면 uvicorn 프로세스가 작업자를 함께 띄움(로컬 개발 전용) |
 
 ## 로그인 (초대 가입)
 
@@ -166,6 +176,18 @@ python scripts/invite.py 선생님@example.com
 
 SMTP를 설정하지 않으면 메일을 보내지 않고 가입 링크를 화면(로그)에 출력합니다. 처음 가입한 사람이 로그인 도입 전에 쌓인 데이터를 이어받습니다.
 
+## 개발자 계정
+
+계정에는 역할이 있습니다. 기본은 `teacher`(선생님)이고, `developer`(개발자)는 선생님 기능에 더해 호출 원장(`/usage/events`, `.csv`), 단가표(`/usage/prices`), 그림 복원 프롬프트 미리 보기(`…/redraw/prompt`)를 쓸 수 있습니다. 선생님 계정이 부르면 403(`FORBIDDEN`)입니다. 선생님 계정에도 열린 사용량 조회(`/usage/today`, `/usage/exams`, `/exams/{id}/usage`, `…/redraw/usage`)는 금액 필드(`cost_usd`, `cost_per_page_usd`)를 `null`로 내려 줍니다(횟수·토큰만 보임). 역할은 화면에서 바꿀 수 없고 아래 명령으로만 바꿉니다(다음 요청부터 바로 적용됩니다).
+
+```bash
+uv run python scripts/set_role.py 개발자@example.com developer
+uv run python scripts/set_role.py 개발자@example.com teacher   # 되돌리기
+uv run python scripts/set_role.py --list                       # 개발자 계정 목록
+```
+
+로그인을 끈 개발·테스트 구성(`AUTH_REQUIRED` 꺼짐)에는 계정이 없어 항상 개발자로 봅니다. 운영에서는 로그인을 켠 채로 두세요.
+
 ## API 개요
 
 서비스에서는 모든 경로가 `/api/...`로 보입니다. Ingress(프록시)가 `/api`를 떼고 넘기므로 서버를 직접 호출할 때는 `/api` 없이 씁니다(예: `/exams`). 전체 목록과 요청·응답 모양은 서버를 띄우고 `/docs`(Swagger), `/openapi.json`에서 볼 수 있습니다.
@@ -175,6 +197,13 @@ SMTP를 설정하지 않으면 메일을 보내지 않고 가입 링크를 화�
 | `/auth/*` | 초대 가입, 로그인·로그아웃, 비밀번호 재설정 |
 | `/exams`, `/exams/{id}/pages` | 시험지 만들기, 사진 올리기(여러 장) |
 | `/exams/{id}/read`, `/problems/{id}` | 문제 읽기, 문제 보기·고치기·확인 |
+| `/problems/{id}/figures/{fid}/redraw`(+`/apply`·`/undo`·`/usage`) | 그림 AI 복원: 요청(과금, 하루 횟수 한도) → 미리보기 → 적용·되돌리기(AI에는 화면에 보이는 편집본을 보내고, 되돌리기는 그 편집본으로 돌아감), 생성마다 쓴 토큰·추정 비용 조회 |
+| `/exams/{id}/usage` | 시험지가 쓴 LLM 토큰·추정 비용(전체·사진별·모델별, 실패 호출 포함). 서버가 기록한 호출만 합산 |
+| `/usage/today` | 오늘 남은 그림 복원·읽기 횟수, 그림 한 장 예상 비용, 오늘 쓴 토큰·비용 |
+| `/usage/exams` | 최근 n일 시험지별 사용량 비교(비용·토큰·최근 순, 사진 한 장당 비용) |
+| `/usage/prices` | 개발자용: 적용 중인 모델 단가와 단가가 빠진 모델 |
+| `/usage/events`(+`.csv`) | 개발자용: 호출 원장(한 줄 = LLM 호출 한 번, 최신순, 기간·시험지·종류·결과·모델로 거름), CSV 내려받기 |
+| `/problems/{id}/figures/{fid}/redraw/prompt` | 개발자용: 과금 없이 보낼 모델·프롬프트·그림 크기·예상 비용 미리 보기 |
 | `/worksheets`, `/worksheets/{id}/export` | 문제지 만들기·수정, hwpx로 내보내기 |
 | `/exports` | 요청에 담은 문항을 바로 hwpx로 내보내기(DB 불필요) |
 | `/export-presets` | 쪽 설정(용지·단 수 등) 저장 |

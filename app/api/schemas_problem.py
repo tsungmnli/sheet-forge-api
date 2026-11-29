@@ -85,6 +85,38 @@ class PaletteColorOut(_OpenOut):
     share: float = 0.0                        # 그림에서 차지하는 비율
 
 
+class RedrawUsageOut(_OpenOut):
+    """이번 생성 한 번이 쓴 토큰. total_tokens = 입력 + 출력 + 생각(image_output_tokens는 출력의 일부라 더하지 않는다)."""
+    model: str | None = None
+    status: str = "ok"
+    input_tokens: int = 0
+    output_tokens: int = 0
+    thinking_tokens: int = 0
+    image_output_tokens: int = 0
+    total_tokens: int = 0
+    latency_ms: int = 0
+
+
+class RedrawErrorOut(_OpenOut):
+    code: str
+    message: str                                  # 선생님께 보일 쉬운 문장
+    detail: str | None = None                     # 차단 종류 이름(SAFETY 등)
+
+
+class RedrawOut(_OpenOut):
+    """그림 AI 복원 상태. running(만드는 중, 문제를 다시 불러 확인) · preview(미리보기, preview_ref) · failed(error) · applied(적용됨)."""
+    id: str
+    state: Literal["running", "preview", "failed", "applied"]
+    memo: str = ""
+    requested_at: str | None = None
+    source_ref: str | None = None                 # AI에 보낸 그림(요청 때 화면에 보이던 편집본). /images/{ref}로 본다. 적용 뒤에도 되돌리기 위해 남는다
+    preview_ref: str | None = None                # preview일 때만. /images/{ref}로 본다
+    ratio_drift: float | None = None              # 원본과 가로세로 비율 차이(%). 크면 모양이 달라졌을 수 있다
+    image_count: int | None = None                # 응답에 그림이 여러 장이면 마지막 것을 쓴다
+    usage: RedrawUsageOut | None = None
+    error: RedrawErrorOut | None = None
+
+
 class FigureOut(_OpenOut):
     id: str
     kind: str = "crop"                       # crop(지금) · scene(후속)
@@ -96,7 +128,9 @@ class FigureOut(_OpenOut):
     clean_hues: list[int] | None = None           # pick일 때 지운 색의 색상 값
     pick_ref: str | None = None                   # pick일 때 고른 색을 지운 정리본(지우개로 고쳐도 남는다)
     palette: list[PaletteColorOut] | None = None  # 그림의 주요 색 견본(없으면 색을 고를 수 없다)
-    erased: bool = False                          # 낙서 지우개로 고친 그림이면 True(clean_ref가 지운 결과)
+    erased: bool = False                          # 낙서 지우개로 고치거나 AI로 복원한 그림이면 True(clean_ref가 그 결과)
+    redrawn: bool = False                         # AI로 복원해 적용한 그림이면 True(erased도 True). 되돌리기는 POST …/redraw/undo
+    redraw: RedrawOut | None = None               # 그림 AI 복원 상태(없으면 요청한 적 없음)
     use: Literal["raw", "clean"] = "clean"
     placement: Literal["after_stem", "after_choices"] = "after_stem"
     width_mm: float | None = None

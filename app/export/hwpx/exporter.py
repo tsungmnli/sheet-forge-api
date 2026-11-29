@@ -136,7 +136,8 @@ def export_hwpx(req: ExportRequest) -> ExportResult:
         specs.extend(ps)
         specs.extend(blank_paragraph() for _ in range(preset.spacing.blank_lines))
     if not specs:
-        raise EmptyExportError("내보낼 문항이 없음(모든 문항이 제외됨)")
+        why = next((i.message for i in report.items if i.code == "FIGURE_MISSING"), None)   # 제외된 까닭(그림)을 알린다
+        raise EmptyExportError("내보낼 문항이 없음(모든 문항이 제외됨)" + (f": {why}" if why else ""))
     title_on = False
     title_fonts: list = []   # 제목 표에 실제로 쓰인 글꼴(안내용)
     if preset.title_box.enabled:   # 첫 쪽 맨 위: 본문 폭 전체의 제목 표(1단 구역). 이어서 단 설정을 나눈다

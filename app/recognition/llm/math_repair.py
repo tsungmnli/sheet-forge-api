@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ...export.math.convert import convert
+from .. import meter
 from ..ports import LlmError, LlmLimits
 from .blocks import inline_at
 from .read import ReadParseError, _loads, vocab_text
@@ -49,7 +50,8 @@ def repair_math(client, model: str, obj: dict, failures: list, *, limits: LlmLim
     items = [{"id": i, "latex": f["latex"], "error": f["error"], "error_pos": f["error_pos"]}
              for i, f in enumerate(failures)]
     try:
-        result = client.generate(model, None, load_repair_prompt(items), REPAIR_SCHEMA, limits)
+        with meter.labeled("repair"):
+            result = client.generate(model, None, load_repair_prompt(items), REPAIR_SCHEMA, limits)
     except LlmError as e:
         return RepairOutcome(obj, None, 0, list(failures), e.kind)
     try:
@@ -58,6 +60,7 @@ def repair_math(client, model: str, obj: dict, failures: list, *, limits: LlmLim
         if not isinstance(fixes, list):
             raise ReadParseError("bad_shape")
     except ReadParseError as e:
+        meter.mark_unusable()
         return RepairOutcome(obj, result, 0, list(failures), str(e))
     new, done = copy.deepcopy(obj), set()
     for fx in fixes:

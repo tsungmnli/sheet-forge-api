@@ -12,7 +12,7 @@ from tests.trash.test_b4_trash_list import TEST_URL, TrashListTest as _Base
 class UnitTest(unittest.TestCase):
     def test_me_without_db(self):
         c = TestClient(create_app(Settings(default_owner_id="o1")))
-        self.assertEqual(c.get("/me").json(), {"id": "o1", "display_name": "선생님"})
+        self.assertEqual(c.get("/me").json(), {"id": "o1", "display_name": "선생님", "role": "developer"})  # 로그인을 끈 구성은 developer로 본다
 
 
 @unittest.skipUnless(TEST_URL, "SHEET_FORGE_TEST_DATABASE_URL 없음 (DB 통합 테스트 건너뜀)")

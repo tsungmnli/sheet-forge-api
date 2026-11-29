@@ -6,8 +6,9 @@ from pathlib import Path
 
 from PIL import Image
 
+from .. import meter
 from ..ports import LlmLimits
-from ..vision.segment_post import segments_from_llm
+from ..vision.segment_post import SegmentParseError, segments_from_llm
 from .schemas import SEGMENT_SCHEMA
 
 PROMPT_VERSION = "segment_v2"
@@ -35,5 +36,10 @@ def segment_page(client, model: str, corrected: bytes, *, long_side: int = DEFAU
                  limits: LlmLimits | None = None):
     """(읽는 순서의 SegmentDraft 목록, LlmResult)를 돌려준다. LlmResult는 usage_events 기록용(B5-3c)."""
     limits = limits or LlmLimits(max_output_tokens=DEFAULT_MAX_OUTPUT)
-    result = client.generate(model, shrink_for_segment(corrected, long_side), load_prompt(), SEGMENT_SCHEMA, limits)
-    return segments_from_llm(result.text), result
+    with meter.labeled("segment"):
+        result = client.generate(model, shrink_for_segment(corrected, long_side), load_prompt(), SEGMENT_SCHEMA, limits)
+    try:
+        return segments_from_llm(result.text), result
+    except SegmentParseError:
+        meter.mark_unusable()
+        raise

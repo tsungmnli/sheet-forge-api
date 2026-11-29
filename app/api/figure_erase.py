@@ -19,6 +19,14 @@ def erase_base_ref(fig: dict) -> str | None:
     return fig.get("clean_ref") or fig.get("raw_ref")
 
 
+def figure_source_ref(fig: dict) -> str | None:
+    """AI 복원에 보낼 그림의 ref = 화면에 보이는 편집본(웹의 displayFigureUrl과 같은 규칙).
+    정리가 실패한 그림이나 원본을 고른 그림은 raw_ref, 아니면 정리본(지우개·범위·정리 단계가 반영됨), 없으면 raw_ref."""
+    if fig.get("state") == "failed":
+        return fig.get("raw_ref")
+    return erase_base_ref(fig)
+
+
 def _invalid() -> ApiError:
     return ApiError(422, "FIGURE_IMAGE_INVALID")
 

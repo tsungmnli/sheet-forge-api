@@ -92,6 +92,14 @@ class ReadUsage(Base):
     units: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
 
+class RedrawUsage(Base):
+    """그림 AI 복원의 하루 횟수(한국 시간 기준). 요청할 때 미리 세고, 호출하지 못하고 끝나면 돌려준다."""
+    __tablename__ = "redraw_usage"
+    owner_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    units: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+
+
 class Worksheet(CommonColumns, Base):
     """문제지(REST 5.7). 파일은 저장하지 않고 last_export만 기록한다."""
     __tablename__ = "worksheets"
@@ -138,13 +146,22 @@ class UsageEvent(Base):
     owner_id: Mapped[str] = mapped_column(String(64), nullable=False)
     job_kind: Mapped[str] = mapped_column(String(20), nullable=False)
     target_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    # 기록하는 시점의 시험지·사진. 문제·사진이 영구 삭제돼도 집계가 남도록 값으로 두고 FK는 걸지 않는다
+    exam_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    page_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     call: Mapped[str] = mapped_column(String(10), nullable=False)
     model: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="ok", server_default="ok")  # meter.py 참고
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     thinking_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    image_output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")  # output_tokens의 일부
     latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    __table_args__ = (Index("ix_usage_events_created_at", "created_at"),)
+    # 기록한 시점의 단가로 계산한 추정 비용(USD). 단가가 나중에 바뀌어도 과거 비용이 다시 계산되지 않게 값으로 둔다.
+    # null이면 기록할 때 단가를 몰랐던 호출이라 조회할 때 지금 단가로 계산한다(그때도 모르면 unpriced)
+    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    __table_args__ = (Index("ix_usage_events_created_at", "created_at"),
+                      Index("ix_usage_events_owner_exam", "owner_id", "exam_id"))
 
 
 class User(Base):
@@ -154,6 +171,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True)  # 소문자로만 저장·비교
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    role: Mapped[str] = mapped_column(String(16), nullable=False, server_default="teacher")   # teacher | developer. 바꾸기는 scripts/set_role.py로만
 
 
 class AuthSession(Base):

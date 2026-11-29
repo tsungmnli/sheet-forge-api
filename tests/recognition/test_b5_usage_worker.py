@@ -47,11 +47,12 @@ class RecordJobUsageTest(unittest.TestCase):
 class WiringTest(unittest.TestCase):
     def test_handlers_call_record_job_usage_right_after_llm(self):
         read_src = inspect.getsource(worker_problems.handle_problem_read)
+        self.assertLess(read_src.index("meter.collect()"), read_src.index("recognizer.read("))
         self.assertLess(read_src.index("recognizer.read("), read_src.index("record_job_usage("))
         self.assertLess(read_src.index("record_job_usage("), read_src.index("normalize_read_content("))
         page_src = inspect.getsource(worker_main.handle_page_process)
         self.assertLess(page_src.index("processor.process("), page_src.index("record_job_usage("))
-        self.assertIn('llm_event("segment"', page_src)
+        self.assertLess(page_src.index("meter.collect()"), page_src.index("processor.process("))
 
     def test_module_exports(self):
         self.assertTrue(callable(usage.record_job_usage))

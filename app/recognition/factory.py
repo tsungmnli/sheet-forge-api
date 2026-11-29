@@ -59,6 +59,30 @@ def build_recognizer(settings, client=None):
                           high_limits=limits(settings.reread_model, settings.reread_timeout_s))
 
 
+# ---- 그림 AI 복원 ----
+def build_redrawer(settings, client=None):
+    """그림 AI 복원기. fake는 모델을 부르지 않고(과금 없음), real은 이미지 모델을 1회 부른다(과금).
+    FIGURE_ENGINE이 비어 있으면 RECOGNITION_ENGINE을 따른다. 읽기는 real, 그림만 fake로 둘 수 있다(웹 화면 개발용)."""
+    engine = (settings.figure_engine or settings.recognition_engine or "fake").strip().lower()
+    if engine == "fake":
+        from .fake import FakeRedrawer
+        log.warning("가짜 그림 복원기로 실행 중입니다(과금 없음, 테두리=%s 토큰=%s 지연=%dms 실패=%s). "
+                    "SHEET_FORGE_FIGURE_ENGINE=real이면 실제 이미지 모델을 부릅니다.", settings.fake_redraw_mark,
+                    settings.fake_redraw_tokens, settings.fake_redraw_delay_ms, settings.fake_redraw_fail or "없음")
+        return FakeRedrawer(mark=settings.fake_redraw_mark, tokens=settings.fake_redraw_tokens,
+                            delay_ms=settings.fake_redraw_delay_ms, fail=settings.fake_redraw_fail)
+    if engine != "real":
+        raise SystemExit("SHEET_FORGE_FIGURE_ENGINE(또는 RECOGNITION_ENGINE)은 fake 또는 real이어야 해요.")
+    if client is None:
+        if not settings.llm_api_key:
+            raise SystemExit("SHEET_FORGE_RECOGNITION_ENGINE=real이면 SHEET_FORGE_LLM_API_KEY가 필요해요.")
+        from .llm.client import GeminiClient
+        client = GeminiClient(settings.llm_api_key, safety_threshold=settings.llm_safety_threshold)
+    from .llm.figure_redraw import RealRedrawer
+    # 과금이 큰 호출이라 자동 재시도(retries)를 하지 않는다. 다시 만들지는 선생님이 정한다.
+    return RealRedrawer(client, settings.figure_model, LlmLimits(timeout_s=float(settings.figure_timeout_s), retries=0))
+
+
 # ---- B5-4c: FigureCleaner ----
 def build_cleaner(settings):
     """그림 정리기. fake(기본)는 정리 없이 원본을 돌려주고, real은 OpenCV 정리기를 쓴다(LLM 키 불필요)."""

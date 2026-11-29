@@ -11,18 +11,21 @@ import time
 from sqlalchemy import func, select, update
 
 from .. import jobs
+from ..api import pricing
 from ..api.settings import Settings
 from ..db.database import Database
 from ..db.ids import new_id
 from ..db.models import Page, Segment
-from ..recognition.factory import build_cleaner, build_processor, build_recognizer
+from ..recognition.factory import build_cleaner, build_processor, build_recognizer, build_redrawer
 from ..recognition.fake import FakeFigureCleaner, FakePageProcessor
 from ..recognition.llm.read import ReadParseError
 from ..recognition.ports import LlmError
-from ..recognition.usage import llm_event, record_job_usage
+from ..recognition import meter
+from ..recognition.usage import record_job_usage, set_pricer
 from ..storage.images import StorageError, build_store
 from . import maintenance
 from . import problems as problem_jobs
+from . import redraw as redraw_jobs
 
 log = logging.getLogger("sheet_forge.worker")
 MAX_ATTEMPTS = 3  # 첫 시도 + 지연 재시도 2번
@@ -53,15 +56,18 @@ def handle_page_process(db, store, processor, job: jobs.ClaimedJob) -> None:
         if page is None or page.deleted_at is not None:
             return  # 그 사이 지워짐: 할 일 없음
         original_ref, old_corrected = page.original_ref, page.corrected_ref
+        exam_id = page.exam_id
         request = _correction_request(page.correction)
         page.processing = {"state": "running", "step": "correcting", "message": None}
         s.commit()
     obj = store.get(original_ref)
     if obj is None:
         raise StorageError("MISSING_ORIGINAL")
-    result = processor.process(obj[0], obj[1], correction=request)
-    if result.usage is not None:  # B5-3c-2: 분할 LLM 사용량(가짜 처리기는 None)
-        record_job_usage(db, job, [llm_event("segment", "", result.usage)])
+    with meter.collect() as calls:
+        try:
+            result = processor.process(obj[0], obj[1], correction=request)
+        finally:   # 처리가 실패해도 이미 쓴 토큰은 남긴다
+            record_job_usage(db, job, calls, exam_id=exam_id, page_id=job.target_id)
     if result.fallback_reason:  # 종류만 남긴다(응답·사진 내용 없음)
         log.warning("분할 폴백 page=%s reason=%s", job.target_id, result.fallback_reason)
     corrected_ref = original_ref
@@ -93,7 +99,7 @@ def handle_page_process(db, store, processor, job: jobs.ClaimedJob) -> None:
 
 
 def run_once(db, store, processor, max_attempts: int = MAX_ATTEMPTS, retry_delay_s: float = 5,
-             stale_s: int = 300, *, recognizer=None, cleaner=None) -> bool:
+             stale_s: int = 300, *, recognizer=None, cleaner=None, redrawer=None) -> bool:
     """작업 하나를 처리한다. 가져올 작업이 없으면 False."""
     job = jobs.claim(db, stale_s)
     if job is None:
@@ -107,6 +113,8 @@ def run_once(db, store, processor, max_attempts: int = MAX_ATTEMPTS, retry_delay
             problem_jobs.handle_problem_reread(db, store, recognizer, job)
         elif job.kind == "figure_clean" and cleaner is not None:
             problem_jobs.handle_figure_clean(db, store, cleaner, job)
+        elif job.kind == redraw_jobs.KIND and redrawer is not None:
+            redraw_jobs.handle_figure_redraw(db, store, redrawer, job)
         else:
             raise UnknownJob(job.kind)
         jobs.complete(db, job.id)
@@ -117,7 +125,8 @@ def run_once(db, store, processor, max_attempts: int = MAX_ATTEMPTS, retry_delay
         log.error("작업 실패 kind=%s target=%s attempts=%d %s", job.kind, job.target_id, job.attempts, code)
         # 안전·저작물 차단은 같은 사진으로 다시 해도 같다(모델 바꿔 읽기는 인식기 안에서 이미 해 봤다).
         final = (job.attempts >= max_attempts or isinstance(exc, UnknownJob)
-                 or (isinstance(exc, LlmError) and exc.kind == "blocked"))
+                 or (isinstance(exc, LlmError) and exc.kind == "blocked")
+                 or job.kind == redraw_jobs.KIND)   # 과금되는 호출이라 자동으로 다시 하지 않는다
         if final:
             jobs.fail(db, job.id, code)
         else:
@@ -129,6 +138,8 @@ def run_once(db, store, processor, max_attempts: int = MAX_ATTEMPTS, retry_delay
                 _set_page_processing(db, job.target_id, {"state": "queued", "step": "correcting", "message": None})
         elif final and job.kind in problem_jobs.KINDS:
             problem_jobs.mark_failed(db, job, exc)
+        elif job.kind == redraw_jobs.KIND:
+            redraw_jobs.mark_failed(db, job, exc)
     return True
 
 
@@ -142,8 +153,14 @@ def main(stop: threading.Event | None = None) -> None:
     if store is None:
         raise SystemExit("MinIO 설정(SHEET_FORGE_MINIO_ENDPOINT 등)이 필요해요.")
     db = Database(settings.database_url, "", 2, settings.db_connect_timeout_s)
+    try:   # 사용량을 기록할 때 그 시점 단가로 비용을 저장한다(형식 오류면 코드 기본값)
+        table = pricing.load_prices(settings.model_prices)
+    except ValueError as exc:
+        logging.getLogger("sheet_forge.worker").warning("MODEL_PRICES 무시: %s", exc)
+        table = dict(pricing.DEFAULT_PRICES)
+    set_pricer(pricing.pricer(table))
     processor = build_processor(settings)
-    recognizer, cleaner = build_recognizer(settings), build_cleaner(settings)
+    recognizer, cleaner, redrawer = build_recognizer(settings), build_cleaner(settings), build_redrawer(settings)
     poll_s = float(os.environ.get("SHEET_FORGE_WORKER_POLL_S", "2"))
     maint_s = float(os.environ.get("SHEET_FORGE_MAINTENANCE_INTERVAL_S", "86400"))  # 0이면 정기 정리를 하지 않는다
     next_maint = time.monotonic()  # 시작 직후 한 번, 그 뒤 maint_s마다
@@ -159,7 +176,7 @@ def main(stop: threading.Event | None = None) -> None:
             except Exception as exc:  # noqa: BLE001 — 정리가 실패해도 작업 처리는 계속한다
                 log.error("정기 정리 오류 %s", type(exc).__name__)
         try:
-            did = run_once(db, store, processor, recognizer=recognizer, cleaner=cleaner)
+            did = run_once(db, store, processor, recognizer=recognizer, cleaner=cleaner, redrawer=redrawer)
         except Exception as exc:  # noqa: BLE001 — DB·저장소가 잠시 끊겨도 작업자는 계속 돈다
             log.error("작업자 오류 %s", type(exc).__name__)
             did = False

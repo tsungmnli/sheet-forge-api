@@ -65,7 +65,7 @@ class UnitTest(unittest.TestCase):
         self.assertEqual(r.status_code, 401)
         self.assertEqual(r.json()["error"]["code"], "NOT_AUTHENTICATED")
         r = TestClient(create_app(Settings(default_owner_id="o1"))).get("/me")
-        self.assertEqual(r.json(), {"id": "o1", "display_name": "선생님"})
+        self.assertEqual(r.json(), {"id": "o1", "display_name": "선생님", "role": "developer"})   # 로그인을 끄면 계정이 없어 개발자로 본다
 
     def test_routes(self):
         paths = create_app(Settings()).openapi()["paths"]
@@ -122,7 +122,7 @@ class AuthTest(unittest.TestCase):
         self.assertEqual(r.status_code, 422)                          # 너무 짧은 비밀번호
         r = self.c.post("/auth/invite/accept", json={"token": tok, "password": PW})
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(r.json(), {"id": "o1", "display_name": "선생님", "email": "teacher@example.com"})  # 첫 가입자는 기존 데이터를 이어받는다
+        self.assertEqual(r.json(), {"id": "o1", "display_name": "선생님", "email": "teacher@example.com", "role": "teacher"})  # 첫 가입자는 기존 데이터를 이어받는다
         self.assertIn("sid", self.c.cookies)
         self.assertEqual(self.c.get("/me").json()["email"], "teacher@example.com")
         again = self.c.post("/auth/invite/accept", json={"token": tok, "password": PW})

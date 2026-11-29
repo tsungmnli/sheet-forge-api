@@ -82,6 +82,20 @@ class LlmResult:
     finish_reason: str | None = None
 
 
+@dataclass(frozen=True)
+class ImageResult:
+    image: bytes                                      # 모델이 만든 그림. 로그에 남기지 않는다
+    mime_type: str
+    model: str
+    input_tokens: int = 0
+    output_tokens: int = 0                            # 이미지 토큰을 포함한다. 생각 토큰은 따로 센다
+    thinking_tokens: int = 0
+    image_output_tokens: int = 0                      # output_tokens 중 이미지 몫(단가가 달라 따로 둔다)
+    latency_ms: int = 0
+    finish_reason: str | None = None
+    image_count: int = 1                              # 응답에 들어 있던 결과 그림 수(생각 과정의 그림은 빼고)
+
+
 class LlmError(Exception):
     """kind: timeout | network | rate_limit | server | bad_request | auth | blocked | empty | bad_response.
     메시지에는 종류와 상태 코드만 담는다(응답 본문·키·문제 내용 없음).

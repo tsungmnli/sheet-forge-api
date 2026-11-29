@@ -6,6 +6,7 @@
 - meta에는 문제 내용·이미지를 넣지 않는다. 호출별 사용량은 meta.usage에 두며 usage_events 기록은 B5-3c가 맡는다.
 - GENERATION 설정(thinking 등)은 limits로 받는다. 이 클래스는 정하지 않는다(B5-3b-4b)."""
 from ...export.math.convert import convert
+from .. import meter
 from ..ports import LlmError, LlmLimits, ReadResult
 from . import math_repair
 from .blocks import inlines_of, iter_inlines
@@ -92,6 +93,7 @@ class RealRecognizer:
         usage = [_usage("read", model, res)]
         figures = [dict(f) for f in obj.get("figures") or []]   # 수식 고치기 전에 챙겨 둔다
         if _is_empty(obj):
+            meter.mark_unusable()
             raise ReadEmptyError("empty")
         meta = {"engine": "llm", "tier": tier, "model": model, "prompt": READ_PROMPT, "fixed_pieces": fixed_pieces,
                 "retried": retried, "uncertain": obj["uncertain"], "unsupported_block": obj["unsupported_block"],

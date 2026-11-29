@@ -7,6 +7,7 @@ GENERIC = "문제가 생겼어요. 잠시 뒤 다시 시도해 주세요."
 
 MESSAGES = {
     "NOT_AUTHENTICATED": "로그인이 필요해요. 다시 로그인해 주세요.",
+    "FORBIDDEN": "이 기능을 쓸 수 있는 계정이 아니에요.",
     "INVALID_CREDENTIALS": "이메일 또는 비밀번호가 맞지 않아요. 다시 확인해 주세요.",
     "INVITE_INVALID": "초대 링크가 만료됐거나 이미 사용했어요. 초대를 다시 요청해 주세요.",
     "RESET_INVALID": "링크가 만료됐거나 이미 사용했어요. 비밀번호 찾기를 다시 해 주세요.",
@@ -25,6 +26,12 @@ MESSAGES = {
     "FIGURE_IMAGE_TOO_LARGE": "지운 그림이 너무 커요. 그림을 줄여서 다시 시도해 주세요.",
     "FIGURE_IMAGE_INVALID": "지운 그림을 저장할 수 없어요. 다시 시도해 주세요.",
     "FIGURE_NOT_CLEANED": "지울 그림이 아직 준비되지 않았어요.",
+    "FIGURE_NOT_READY": "그림이 아직 준비되지 않았어요. 잠시 뒤에 다시 해 주세요.",
+    "REDRAW_BUSY": "이 그림은 AI가 만드는 중이에요. 끝난 뒤에 다시 해 주세요.",
+    "REDRAW_NOT_READY": "적용할 AI 그림이 없어요. 다시 만들어 주세요.",
+    "REDRAW_STALE": "AI가 받은 그림을 만든 뒤에 그림을 고쳤어요. 이 결과는 쓸 수 없으니 다시 만들어 주세요.",
+    "REDRAW_APPLIED": "이미 AI로 다시 그린 그림이에요. 되돌린 뒤에 다시 만들 수 있어요.",
+    "REDRAW_LIMIT": "오늘 AI 그림 만들기 횟수를 다 썼어요. 내일 다시 할 수 있어요. 지우개로 직접 정리하는 것은 계속할 수 있어요.",
     "PHOTO_UNSUPPORTED": "이 사진 형식은 읽을 수 없어요. JPG, PNG, WebP, HEIC 사진을 올려 주세요.",
     "PHOTO_TOO_LARGE": "사진이 너무 커요. 20MB 이하 사진을 올려 주세요.",
     "ORIGINAL_EXPIRED": "원본 사진 보관 기간이 지나서 보정을 다시 할 수 없어요.",

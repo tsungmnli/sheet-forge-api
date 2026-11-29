@@ -36,8 +36,8 @@ class DefaultPresetIn(BaseModel):
     worksheet_id: str = Field(min_length=1, max_length=40)
 
 
-def me(owner: str, email: str | None = None) -> dict:
-    out = {"id": owner, "display_name": "선생님"}   # 표시 이름은 아직 고정 값
+def me(owner: str, email: str | None = None, role: str = "teacher") -> dict:
+    out = {"id": owner, "display_name": "선생님", "role": role}   # 표시 이름은 아직 고정 값
     if email is not None:
         out["email"] = email
     return out

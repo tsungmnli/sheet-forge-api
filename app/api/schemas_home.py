@@ -49,6 +49,7 @@ class MeOut(BaseModel):
     id: str
     display_name: str
     email: str | None = None   # 로그인을 켠 경우에만 채운다
+    role: Literal["teacher", "developer"] = "teacher"   # developer면 개발자 도구(호출 원장 등)를 쓸 수 있다
 
 
 class SettingsOut(BaseModel):

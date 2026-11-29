@@ -66,6 +66,10 @@ def _clear_fail(p: Problem) -> None:
         p.ocr_meta = {k: v for k, v in meta.items() if k not in ("fail", "reread_fail")}
 
 
+def _redraw_running(content) -> bool:
+    return any((f.get("redraw") or {}).get("state") == "running" for f in (content or {}).get("figures") or [])
+
+
 def problem_view(session, p: Problem) -> dict:
     seg = session.get(Segment, p.segment_id)
     hints, blockers, has = analyze(p.content)
@@ -79,7 +83,7 @@ def problem_view(session, p: Problem) -> dict:
             "removed_figures": (p.ocr_meta or {}).get("removed_figures") or [],
             "fail_reason": _fail_reason(p),
             "checks": {"can_confirm": p.status in EDITABLE and not blockers, "blockers": blockers},
-            "poll_after_ms": POLL_MS if p.status == "recognizing" else None}
+            "poll_after_ms": POLL_MS if p.status == "recognizing" or _redraw_running(p.content) else None}
 
 
 def get_problem(session, owner: str, pid: str) -> dict:
@@ -302,6 +306,28 @@ def _figure(p: Problem, fid: str) -> dict:
     raise ApiError(404, "NOT_FOUND")
 
 
+def _clear_applied(f: dict) -> dict:
+    """그림의 clean_ref가 AI 복원 결과가 아니게 되는 변경(정리 세기·색 고르기·지우개·되돌리기) 뒤에 쓴다.
+    적용된 복원 기록과 표시를 지운다. 만드는 중·미리보기·실패 기록은 그대로 둔다."""
+    out = dict(f, redrawn=False)
+    if (out.get("redraw") or {}).get("state") == "applied":
+        out.pop("redraw")
+    return out
+
+
+def _require_not_redrawing(fig: dict) -> None:
+    """AI가 이 그림을 만드는 중이면 고칠 수 없다(보낸 그림이 바뀌지 않게). 취소하면 다시 고칠 수 있다."""
+    if (fig.get("redraw") or {}).get("state") == "running":
+        raise ApiError(409, "REDRAW_BUSY")
+
+
+def _undo_file(fig: dict) -> str | None:
+    """적용된 AI 복원을 되돌릴 때 돌아갈 지운 결과 파일. 되돌릴 수 없게 되는 때(새로 고침·삭제) 함께 지운다."""
+    rd = fig.get("redraw") or {}
+    undo = rd.get("undo") or {}
+    return undo.get("clean_ref") if rd.get("state") == "applied" and undo.get("erased") else None
+
+
 def add_figure(session, owner: str, pid: str, bbox, placement: str, width_mm: float) -> dict:
     """그림 추가. bbox는 문제 크롭 안 비율 좌표. 크롭·정리는 작업자가 하므로 state=processing으로 돌려준다."""
     p = _load(session, owner, pid, lock=True)
@@ -321,7 +347,7 @@ def add_figure(session, owner: str, pid: str, bbox, placement: str, width_mm: fl
 def set_figure_region(session, owner: str, pid: str, fid: str, bbox) -> dict:
     p = _load(session, owner, pid, lock=True)
     _require_editable(p)
-    _figure(p, fid)
+    _require_not_redrawing(_figure(p, fid))
     box = check_bbox(bbox)
     figures = [dict(f, bbox=box, state="processing", use="clean") if f.get("id") == fid else f
                for f in p.content["figures"]]
@@ -344,6 +370,7 @@ def set_figure_clean_level(session, owner: str, pid: str, fid: str, level: int, 
     p = _load(session, owner, pid, lock=True)
     _require_editable(p)
     fig = _figure(p, fid)
+    _require_not_redrawing(fig)
     if fig.get("state") != "ready":
         raise ApiError(409, "PROBLEM_BUSY")
     color = color or fig.get("clean_color") or "erase"   # 안 보내면 지금 값(옛 그림은 erase)
@@ -358,8 +385,8 @@ def set_figure_clean_level(session, owner: str, pid: str, fid: str, level: int, 
         if level and not ref:
             raise ApiError(422, "REQUEST_INVALID", "그 정리 세기는 쓸 수 없어요.")
     p.content = {**p.content, "figures": [
-        dict(f, clean_level=level, clean_color=color, clean_ref=ref, pick_ref=pick_ref, clean_hues=hues,
-             use="clean" if ref else "raw", erased=False)
+        _clear_applied(dict(f, clean_level=level, clean_color=color, clean_ref=ref, pick_ref=pick_ref, clean_hues=hues,
+                            use="clean" if ref else "raw", erased=False))
         if f.get("id") == fid else f for f in p.content["figures"]]}
     _bump(p)
     session.commit()
@@ -396,7 +423,7 @@ def _render_pick(store, cleaner, fig: dict, level: int, hues) -> str:
 def _drop_stale(store, fig: dict, *keep) -> None:
     """바꾸기 전 그림(fig)이 가리키던 파일 중, 단계별 미리보기(levels)도 새 값(keep)도 아닌 것을 지운다(지운 결과, 색 고르기 결과)."""
     live = set((fig.get("levels") or {}).values()) | set(keep)
-    _drop_files(store, *({fig.get("clean_ref"), fig.get("pick_ref")} - live - {None}))
+    _drop_files(store, *({fig.get("clean_ref"), fig.get("pick_ref"), _undo_file(fig)} - live - {None}))
 
 
 def set_figure_erase_colors(session, store, cleaner, owner: str, pid: str, fid: str, level: int, hues) -> dict:
@@ -404,6 +431,7 @@ def set_figure_erase_colors(session, store, cleaner, owner: str, pid: str, fid: 
     p = _load(session, owner, pid, lock=True)
     _require_editable(p)
     fig = _figure(p, fid)
+    _require_not_redrawing(fig)
     if fig.get("state") != "ready":
         raise ApiError(409, "PROBLEM_BUSY")
     hues = sorted(set(hues))
@@ -413,8 +441,9 @@ def set_figure_erase_colors(session, store, cleaner, owner: str, pid: str, fid: 
     new_ref = _render_pick(store, cleaner, fig, level, hues)
     try:
         p.content = {**p.content, "figures": [
-            dict(f, clean_level=level, clean_color="pick", clean_hues=hues, clean_ref=new_ref, pick_ref=new_ref,
-                 use="clean", erased=False) if f.get("id") == fid else f for f in p.content["figures"]]}
+            _clear_applied(dict(f, clean_level=level, clean_color="pick", clean_hues=hues, clean_ref=new_ref,
+                                pick_ref=new_ref, use="clean", erased=False))
+            if f.get("id") == fid else f for f in p.content["figures"]]}
         _bump(p)
         session.commit()
     except Exception:
@@ -430,6 +459,7 @@ def set_figure_erased(session, store, settings, owner: str, pid: str, fid: str, 
     p = _load(session, owner, pid, lock=True)
     _require_editable(p)
     fig = _figure(p, fid)
+    _require_not_redrawing(fig)
     if fig.get("state") != "ready":
         raise ApiError(409, "PROBLEM_BUSY")
     base_ref = erase_base_ref(fig)   # 정리 단계를 고르지 않은 원본 그림도 지울 수 있다
@@ -443,7 +473,7 @@ def set_figure_erased(session, store, settings, owner: str, pid: str, fid: str, 
     store.put(new_ref, png, "image/png")
     try:
         p.content = {**p.content, "figures": [
-            dict(f, clean_ref=new_ref, erased=True, use="clean") if f.get("id") == fid else f
+            _clear_applied(dict(f, clean_ref=new_ref, erased=True, use="clean")) if f.get("id") == fid else f
             for f in p.content["figures"]]}
         _bump(p)
         session.commit()
@@ -453,6 +483,7 @@ def set_figure_erased(session, store, settings, owner: str, pid: str, fid: str, 
         raise
     if fig.get("erased"):
         _drop_files(store, fig.get("clean_ref"))  # 이전에 지운 결과는 더 쓰지 않는다(바탕이 원본이어도 지운 결과는 clean_ref다)
+    _drop_files(store, _undo_file(fig))   # AI 복원 위에 지우면 되돌릴 곳이 없어진다
     return problem_view(session, p)
 
 
@@ -461,6 +492,7 @@ def reset_figure_erased(session, store, owner: str, pid: str, fid: str) -> dict:
     p = _load(session, owner, pid, lock=True)
     _require_editable(p)
     fig = _figure(p, fid)
+    _require_not_redrawing(fig)
     if fig.get("state") != "ready":
         raise ApiError(409, "PROBLEM_BUSY")
     if not fig.get("erased"):
@@ -471,11 +503,11 @@ def reset_figure_erased(session, store, owner: str, pid: str, fid: str) -> dict:
     else:
         ref = (fig.get("levels") or {}).get(_level_key(level, fig.get("clean_color"))) if level else None
     p.content = {**p.content, "figures": [
-        dict(f, clean_ref=ref, use="clean" if ref else "raw", erased=False) if f.get("id") == fid else f
+        _clear_applied(dict(f, clean_ref=ref, use="clean" if ref else "raw", erased=False)) if f.get("id") == fid else f
         for f in p.content["figures"]]}
     _bump(p)
     session.commit()
-    _drop_files(store, fig.get("clean_ref"))
+    _drop_files(store, fig.get("clean_ref"), _undo_file(fig))
     return problem_view(session, p)
 
 
@@ -511,7 +543,9 @@ def discard_removed_figure(session, store, owner: str, pid: str, fid: str) -> di
     p.ocr_meta = {**meta, "removed_figures": [r for r in removed if r.get("id") != fid]}
     _bump(p)
     session.commit()
-    _drop_files(store, *{fig.get("raw_ref"), fig.get("clean_ref"), fig.get("pick_ref"), *(fig.get("levels") or {}).values()} - {None})
+    _drop_files(store, *{fig.get("raw_ref"), fig.get("clean_ref"), fig.get("pick_ref"),
+                         (fig.get("redraw") or {}).get("preview_ref"), _undo_file(fig),
+                         *(fig.get("levels") or {}).values()} - {None})
     return problem_view(session, p)
 
 
@@ -528,6 +562,8 @@ def restore_figure(session, owner: str, pid: str, fid: str) -> dict:
     if len(figures) >= MAX_FIGURES:
         raise ApiError(422, "REQUEST_INVALID", "한 문제에 넣을 수 있는 그림 수를 넘었어요.")
     fig = {k: v for k, v in fig.items() if k != "removed_at"}
+    if (fig.get("redraw") or {}).get("state") == "running":   # 지우는 사이 작업 결과는 버려졌다
+        fig["redraw"] = None
     p.ocr_meta = {**meta, "removed_figures": [r for r in removed if r.get("id") != fid]}
     p.content = {**p.content, "figures": figures + [fig]}
     p.search_text = search_text(p.content)

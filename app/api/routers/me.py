@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from .. import me_service as svc
 from ...db.models import User
-from ..deps import current_user, get_db, get_session, get_settings
+from ..deps import current_role, current_user, get_db, get_session, get_settings
 from ..schemas_home import MeOut, SettingsOut
 
 router = APIRouter()
@@ -12,7 +12,8 @@ router = APIRouter()
 
 @router.get("/me", response_model=MeOut, response_model_exclude_none=True,
             responses={401: {"description": "로그인 필요 (NOT_AUTHENTICATED)"}})
-def get_me(request: Request, owner: str = Depends(current_user), settings=Depends(get_settings)):
+def get_me(request: Request, owner: str = Depends(current_user), role: str = Depends(current_role),
+           settings=Depends(get_settings)):
     email = None
     if settings.auth_required:   # 로그인을 끈 개발·테스트에서는 DB 없이 동작한다
         s = get_db(request).session()
@@ -21,7 +22,7 @@ def get_me(request: Request, owner: str = Depends(current_user), settings=Depend
             email = user.email if user else None
         finally:
             s.close()
-    return svc.me(owner, email)
+    return svc.me(owner, email, role)
 
 
 @router.get("/me/settings", response_model=SettingsOut)

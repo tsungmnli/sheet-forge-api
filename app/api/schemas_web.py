@@ -211,6 +211,12 @@ class ContentPutIn(BaseModel):
     points: float | None = Field(None, ge=0, le=1000)
 
 
+class FigureRedrawIn(BaseModel):
+    """그림 AI 복원 요청. memo는 선생님 한 줄 메모(색칠할 영역 등). 비워도 된다."""
+    model_config = ConfigDict(extra="forbid")
+    memo: str = Field("", max_length=300)
+
+
 class FigureAddIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     bbox: list[float] = Field(min_length=4, max_length=4)

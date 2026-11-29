@@ -13,7 +13,7 @@ from ..api.problem_service import refund_reads
 from ..db.ids import new_id
 from ..db.models import Page, Problem, Segment
 from ..jobs import enqueue
-from ..recognition import imaging
+from ..recognition import imaging, meter
 from ..recognition.llm.read import ReadParseError
 from ..recognition.llm.recognizer import ReadEmptyError
 from ..recognition.ports import LlmError
@@ -79,14 +79,18 @@ def handle_problem_read(db, store, recognizer, job, tier: str = "default") -> No
         seg = s.get(Segment, p.segment_id)
         page = s.get(Page, seg.page_id)
         page_ref, bbox, old_crop = page.corrected_ref or page.original_ref, list(seg.bbox), p.crop_ref
+        exam_id, page_id = p.exam_id, page.id
     obj = store.get(page_ref)
     if obj is None:
         raise StorageError("MISSING_PAGE_IMAGE")
     crop, content_type, _ = imaging.crop_region(obj[0], bbox, CROP_MARGIN)
     crop_ref = new_id("img")
     store.put(crop_ref, crop, content_type)
-    result = recognizer.read(crop, tier)
-    record_job_usage(db, job, (result.meta or {}).get("usage"))   # B5-3c-2: 결과를 버리게 돼도 호출 비용은 남긴다
+    with meter.collect() as calls:
+        try:
+            result = recognizer.read(crop, tier)
+        finally:   # 읽기가 실패하거나 결과를 버려도 이미 쓴 토큰은 남긴다
+            record_job_usage(db, job, calls, exam_id=exam_id, page_id=page_id)
     content = normalize_read_content(result.content)
     with db.session() as s:
         p = s.execute(select(Problem).where(Problem.id == job.target_id).with_for_update()).scalar_one_or_none()
@@ -172,7 +176,8 @@ def handle_figure_clean(db, store, cleaner, job) -> None:
             if list(fig["bbox"]) != bbox:   # 정리하는 사이 범위가 바뀜 → 새 범위로 다시
                 _drop(store, raw_ref, *levels.values())
                 continue
-            old = {fig.get("raw_ref"), fig.get("clean_ref"), fig.get("pick_ref"), *(fig.get("levels") or {}).values()}
+            old = {fig.get("raw_ref"), fig.get("clean_ref"), fig.get("pick_ref"), (fig.get("redraw") or {}).get("preview_ref"),
+                   ((fig.get("redraw") or {}).get("undo") or {}).get("clean_ref"), *(fig.get("levels") or {}).values()}
             # 사용자가 고른 단계를 이어 간다(범위를 고쳐 다시 정리해도 같은 세기). 없는 단계면 원본(0)
             want = prev_level if prev_level in (0, *CLEAN_LEVELS) else DEFAULT_CLEAN_LEVEL
             level = want if want == 0 or level_key(want, prev_color) in levels else 0
@@ -180,7 +185,7 @@ def handle_figure_clean(db, store, cleaner, job) -> None:
             p.content = {**p.content, "figures": [
                 dict(f, raw_ref=raw_ref, clean_ref=clean_ref, levels=levels, clean_level=level, clean_color=prev_color,
                      palette=palette, pick_ref=None, clean_hues=None,
-                     state="ready", erased=False,
+                     state="ready", erased=False, redrawn=False, redraw=None,   # 원본이 바뀌었으니 AI 복원 결과도 버린다
                      use="clean" if clean_ref else "raw")
                 if f.get("id") == fid else f for f in p.content["figures"]]}
             _bump(p)

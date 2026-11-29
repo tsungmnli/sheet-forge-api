@@ -1,9 +1,11 @@
 from datetime import datetime
 
-from fastapi import Request
+from fastapi import Depends, Request
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db.database import Database
+from ..db.models import User
 from ..auth.mail import Mailer
 from ..auth.sessions import resolve_session
 from .errors import ApiError
@@ -53,6 +55,29 @@ def get_db(request: Request) -> Database:
     if db is None:  # DB 주소를 설정하지 않은 개발·테스트 구성
         raise ApiError(503, "DB_UNAVAILABLE")
     return db
+
+
+ROLE_TEACHER = "teacher"
+ROLE_DEVELOPER = "developer"
+
+
+def current_role(request: Request, owner: str = Depends(current_user)) -> str:
+    """로그인한 계정의 역할(teacher | developer). 요청마다 DB에서 읽으므로 역할을 바꾸면 바로 적용된다.
+    로그인을 끈 개발·테스트(auth_required=False)에는 계정이 없어 developer로 본다. 운영은 로그인을 켠 채로 둬야 한다."""
+    if not request.app.state.settings.auth_required:
+        return ROLE_DEVELOPER
+    session: Session = get_db(request).session()
+    try:
+        return session.execute(select(User.role).where(User.id == owner)).scalar_one_or_none() or ROLE_TEACHER
+    finally:
+        session.close()
+
+
+def require_developer(owner: str = Depends(current_user), role: str = Depends(current_role)) -> str:
+    """개발자 전용 API의 로그인 확인. 개발자가 아니면 403(FORBIDDEN). 돌려주는 값은 current_user와 같다(owner_id)."""
+    if role != ROLE_DEVELOPER:
+        raise ApiError(403, "FORBIDDEN")
+    return owner
 
 
 def get_session(request: Request):

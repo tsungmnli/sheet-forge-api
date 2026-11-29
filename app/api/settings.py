@@ -38,6 +38,17 @@ class Settings:
     read_model: str = "gemini-3.5-flash-lite"
     reread_model: str = "gemini-3.8-flash"
     llm_timeout_s: int = 30
+    figure_model: str = "gemini-3-pro-image"   # 그림 AI 복원(이미지 출력 모델). 읽기 모델과 별개
+    figure_timeout_s: int = 180
+    daily_redraw_limit: int = 20       # 하루 그림 AI 복원 횟수(한국 시간 기준). 이미지 출력은 비싸서 읽기 한도와 따로 둔다. 0이면 막는다
+    model_prices: str = ""             # 모델 단가(100만 토큰당 USD) 덮어쓰기. 형식은 pricing.py. 예: gemini-3.8-flash=0.75/3.75
+    # 그림 AI 복원만 따로 fake/real. 비우면 recognition_engine을 따른다. 아래 fake_* 는 fake일 때만 쓴다(개발용)
+    figure_engine: str = ""
+    fake_redraw_mark: bool = True       # 미리보기에 주황 테두리(원본과 구분되게)
+    fake_redraw_tokens: bool = False    # 대략값 토큰을 model=fake로 기록(비용 화면 시험: MODEL_PRICES에 fake=… 를 넣는다)
+    fake_redraw_delay_ms: int = 0       # 만드는 중 화면 시험용 지연
+    fake_redraw_fail: str = ""          # blocked·timeout·rate_limit… 실패 안내 시험용
+    max_usage_csv_rows: int = 50000     # 사용량 CSV 한 번에 내려받는 최대 줄 수
     llm_safety_threshold: str = "BLOCK_NONE"   # Gemini 안전 필터 수준. BLOCK_NONE(끔)·BLOCK_ONLY_HIGH·BLOCK_MEDIUM_AND_ABOVE… 비우면 공급자 기본
     reread_timeout_s: int = 90   # 다시 읽기는 상위 모델·큰 크롭이라 오래 걸린다(기본 읽기의 30초로는 자주 모자란다)
     recognition_engine: str = "fake"   # B5-2c: fake | real. real이면 보정·분할에 실제 구현을 쓴다(LLM_API_KEY 필요)
@@ -100,6 +111,16 @@ class Settings:
                    read_model=text("READ_MODEL", d.read_model),
                    reread_model=text("REREAD_MODEL", d.reread_model),
                    llm_timeout_s=num("LLM_TIMEOUT_S", d.llm_timeout_s),
+                   figure_model=text("FIGURE_MODEL", d.figure_model),
+                   figure_timeout_s=num("FIGURE_TIMEOUT_S", d.figure_timeout_s),
+                   daily_redraw_limit=num("DAILY_REDRAW_LIMIT", d.daily_redraw_limit),
+                   model_prices=text("MODEL_PRICES", d.model_prices),
+                   figure_engine=text("FIGURE_ENGINE", d.figure_engine).strip().lower(),
+                   fake_redraw_mark=flag("FAKE_REDRAW_MARK", d.fake_redraw_mark),
+                   fake_redraw_tokens=flag("FAKE_REDRAW_TOKENS", d.fake_redraw_tokens),
+                   fake_redraw_delay_ms=num("FAKE_REDRAW_DELAY_MS", d.fake_redraw_delay_ms),
+                   fake_redraw_fail=text("FAKE_REDRAW_FAIL", d.fake_redraw_fail).strip().lower(),
+                   max_usage_csv_rows=num("MAX_USAGE_CSV_ROWS", d.max_usage_csv_rows),
                    llm_safety_threshold=text("LLM_SAFETY_THRESHOLD", d.llm_safety_threshold).strip().upper(),
                    reread_timeout_s=num("REREAD_TIMEOUT_S", d.reread_timeout_s),
                    recognition_engine=text("RECOGNITION_ENGINE", d.recognition_engine).strip().lower(),

@@ -17,7 +17,7 @@ from ..db.database import Database
 from ..storage.images import build_store
 from ..export.hwpx.template import Template
 from .errors import register_error_handlers
-from .routers import auth, exams, exports, health, home, images, me, pages, presets, problems, trash, worksheet_export, worksheet_tools, worksheets
+from .routers import auth, exams, exports, health, home, images, me, pages, presets, problems, trash, usage, worksheet_export, worksheet_tools, worksheets
 from .serialize import API_PREFIX
 from .settings import Settings
 
@@ -72,7 +72,8 @@ def create_app(settings: Settings | None = None, clock=None, store=None) -> Fast
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["*"],
                            allow_headers=["*"], expose_headers=["X-Request-Id", "Content-Disposition", "X-Export-Status",
-                                                                 "X-Export-Warnings", "X-Export-Errors"])
+                                                                 "X-Export-Warnings", "X-Export-Errors", "X-Redraw-Remaining",
+                                                                 "X-Usage-Truncated"])
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):
@@ -105,6 +106,7 @@ def create_app(settings: Settings | None = None, clock=None, store=None) -> Fast
     app.include_router(me.router)
     app.include_router(home.router)
     app.include_router(images.router)
+    app.include_router(usage.router)
     return app
 
 
