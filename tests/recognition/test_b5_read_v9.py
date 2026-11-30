@@ -1,11 +1,11 @@
-"""B5-5c~: read_v8 프롬프트와 읽기 스키마의 box·table 블록 (LLM 호출 없음)."""
+"""B5-5c~: read_v9 프롬프트와 읽기 스키마의 box·table 블록 (LLM 호출 없음)."""
 from app.recognition.llm.read import PROMPT_PATH, PROMPT_VERSION, load_prompt
 from app.recognition.llm.schemas import READ_SCHEMA
 
 
 def test_prompt_version_and_placeholder():
-    assert PROMPT_VERSION == "read_v8"
-    assert PROMPT_PATH.name == "read_v8.md"
+    assert PROMPT_VERSION == "read_v9"
+    assert PROMPT_PATH.name == "read_v9.md"
     assert PROMPT_PATH.read_text(encoding="utf-8").count("{{VOCAB}}") == 1
     text = load_prompt()
     assert "{{VOCAB}}" not in text and "\r" not in text

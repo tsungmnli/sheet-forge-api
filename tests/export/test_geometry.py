@@ -48,6 +48,13 @@ class Geometry(unittest.TestCase):
         self.assertIn("\u2afd", script("\\overline{AB} \u2afd \\overline{CD}"))
         self.assertIn(" BOT ", script("\\overline{AB} \u22a5 \\overline{CD}"))
 
+    def test_box_uses_the_special_character(self):
+        # 한글 수식에는 사각형 명령이 없어 특수문자 □를 그대로 쓴다(□ rm ABCD)
+        self.assertEqual(script(r"\Box ABCD"), "\u25a1 rm A B C D")
+        self.assertEqual(script(r"\square ABCD"), "\u25a1 rm A B C D")
+        self.assertEqual(script("\u25a1ABCD"), "\u25a1 rm A B C D")
+        self.assertIn("= \u25a1 bar {rm N M}", script(r"\overline{AB}=\Box\overline{NM}"))
+
     def test_widehat_is_still_blocked(self):
         # 각 위의 모자와 호가 섞여 쓰이므로, 한글 표기를 확인하기 전에는 풀지 않는다
         self.assertFalse(convert(r"\widehat{AB}").ok)

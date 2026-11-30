@@ -28,6 +28,8 @@ SYMBOLS = {
     "equiv": ("EQUIV", VERIFIED),      # 합동: rm TRIANGLE ABE EQUIV TRIANGLE BCF
     "prime": ("prime", VERIFIED),      # B' → rm B prime
     "perp": ("BOT", VERIFIED), "parallel": ("⫽", VERIFIED),
+    # 사각형·빈칸 □는 한글 수식 명령이 없어 특수문자 그대로 쓴다(□ rm ABCD). \square는 같은 뜻의 다른 표기
+    "Box": ("□", VERIFIED), "square": ("□", VERIFIED),
     # 큰 연산자 (아래·위 첨자와 함께 쓰임)
     "sum": ("sum", VERIFIED), "int": ("int", VERIFIED),
     # 그리스 소문자
@@ -71,7 +73,7 @@ UNICODE_CMD = {
     "≤": "le", "≥": "ge", "≠": "ne", "±": "pm", "×": "times", "÷": "div", "·": "cdot", "∞": "infty",
     "∴": "therefore", "∈": "in", "∉": "notin", "⊂": "subset", "∪": "cup", "∩": "cap", "∅": "emptyset",
     "→": "to", "⇒": "Rightarrow", "⇔": "Leftrightarrow", "∠": "angle", "△": "triangle", "∘": "circ",
-    "∀": "forall", "∥": "parallel", "⫽": "parallel", "⊥": "perp", "θ": "theta", "π": "pi", "α": "alpha", "β": "beta",
+    "∀": "forall", "∥": "parallel", "⫽": "parallel", "⊥": "perp", "□": "Box", "θ": "theta", "π": "pi", "α": "alpha", "β": "beta",
 }
 
 # 명령 별칭(정규화)
