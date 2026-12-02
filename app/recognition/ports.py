@@ -9,6 +9,7 @@ class SegmentDraft:
     number: str | None
     choices_bbox: tuple | None = None  # B5-2b: 분할이 알려 준 선택지·그림 영역(문제 칸 안쪽, 같은 비율 좌표). 저장은 아직 안 함
     figure_bbox: tuple | None = None
+    kind: str | None = None  # essay(논술형) | normal | None(모름). 번호와 따로 저장한다
 
 
 @dataclass(frozen=True)

@@ -77,7 +77,7 @@ def problem_view(session, p: Problem) -> dict:
         blockers = [{"path": "", "code": "EMPTY_PROBLEM", "message": friendly("EMPTY_PROBLEM")}] + blockers
     return {"id": p.id, "exam_id": p.exam_id, "status": p.status, "version": p.version,
             "source": {"page_id": seg.page_id, "segment_id": seg.id, "bbox": list(seg.bbox), "number": seg.number,
-                       "crop_url": image_url(p.crop_ref)},
+                       "kind": seg.kind, "crop_url": image_url(p.crop_ref)},
             "content": p.content, "points": p.points, "ocr": {"has_recognized": p.recognized is not None},
             "hints": hints,
             "removed_figures": (p.ocr_meta or {}).get("removed_figures") or [],
@@ -187,7 +187,7 @@ def list_exam_problems(session, owner: str, exam_id: str, state) -> dict:
             text_preview = preview(prob.content)
             text_preview_tex = preview_tex(prob.content)
         active = active or st == "recognizing"
-        items.append({"segment_id": seg.id, "page_id": seg.page_id, "number": seg.number, "bbox": list(seg.bbox),
+        items.append({"segment_id": seg.id, "page_id": seg.page_id, "number": seg.number, "kind": seg.kind, "bbox": list(seg.bbox),
                       "crop_url": image_url(prob.crop_ref) if prob is not None else None, "state": st,
                       "problem_id": prob.id if prob is not None else None, "preview": text_preview,
                       "preview_tex": text_preview_tex, "badges": badges,

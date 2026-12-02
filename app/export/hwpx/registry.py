@@ -15,6 +15,7 @@ class ParaKey(NamedTuple):
     keep_lines: bool
     tab_pr_id: int = 0    # M3 이전에는 템플릿의 기본 tabPr 0
     line_spacing: int = 0  # 0이면 문서 기본 줄 간격, 아니면 이 값(%)으로 고정(머리말처럼 본문 설정과 무관해야 하는 곳)
+    space_before: int = 0  # 문단 위 간격(HWPUNIT). 0이면 없음. 소문항 사이 간격에 쓴다
 
 
 class TabKey(NamedTuple):
@@ -61,6 +62,10 @@ def make_para_pr(base: str, pid: int, key: ParaKey, line_spacing_pct: int) -> st
     x = re.sub(r'(<hh:lineSpacing type="PERCENT" value=")\d+(")', rf'\g<1>{line_spacing_pct}\2', x)
     if x.count(f'value="{line_spacing_pct}" unit="HWPUNIT"/></hp:') != 2:
         raise TemplateError("paraPr의 lineSpacing 두 곳을 찾지 못함")
+    if key.space_before:   # 문단 위 간격: hp:case · hp:default 두 곳의 prev
+        x, n = re.subn(r'(<hc:prev value=")\d+(")', rf'\g<1>{key.space_before}\2', x)
+        if n != 2:
+            raise TemplateError("paraPr의 prev 두 곳을 찾지 못함")
     return x
 
 
@@ -96,6 +101,10 @@ class StyleRegistry:
     def table_border(self) -> int:
         """표 네 면 실선(0.12mm) borderFill. 템플릿에는 없으므로 처음 쓸 때 새로 추가한다(샘플 시험지.hwpx의 id 3과 같은 모양)."""
         return self._border("table")
+
+    def table_shade_border(self) -> int:
+        """표 네 면 실선 + 회색(#D3D4D3) 채움. 음영 칸에 쓴다. 음영이 있는 표가 있을 때만 새로 추가한다."""
+        return self._border("table_shade")
 
     def title_border(self) -> int:
         """제목 표 칸 테두리: 아래쪽만 0.5mm 실선(sample.hwpx의 borderFill 6과 같은 모양)."""
@@ -134,6 +143,10 @@ class StyleRegistry:
             if kind == "table":
                 body = (f'{lines}<hh:leftBorder {solid}/><hh:rightBorder {solid}/><hh:topBorder {solid}/>'
                         f'<hh:bottomBorder {solid}/>{diag}')
+            elif kind == "table_shade":
+                body = (f'{lines}<hh:leftBorder {solid}/><hh:rightBorder {solid}/><hh:topBorder {solid}/>'
+                        f'<hh:bottomBorder {solid}/>{diag}'
+                        '<hc:fillBrush><hc:winBrush faceColor="#D3D4D3" hatchColor="#000000" alpha="0"/></hc:fillBrush>')
             elif kind == "title":
                 body = (f'{lines}<hh:leftBorder {none}/><hh:rightBorder {none}/><hh:topBorder {none}/>'
                         f'<hh:bottomBorder type="SOLID" width="0.5 mm" color="#000000"/>{diag}')

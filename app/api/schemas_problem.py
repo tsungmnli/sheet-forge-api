@@ -152,6 +152,7 @@ class ProblemSourceOut(BaseModel):
     segment_id: str
     bbox: list[float]
     number: str | None = None
+    kind: Literal["essay", "normal"] | None = None
     crop_url: str | None = None
 
 
@@ -231,6 +232,7 @@ class ProblemListItemOut(BaseModel):
     segment_id: str
     page_id: str
     number: str | None = None
+    kind: Literal["essay", "normal"] | None = None
     bbox: list[float]
     crop_url: str | None = None
     state: ListState

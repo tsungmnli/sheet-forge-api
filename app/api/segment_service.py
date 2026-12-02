@@ -21,7 +21,7 @@ def has_problem(segment_id):
 
 
 def seg_out(s) -> dict:
-    return {"id": s.id, "bbox": list(s.bbox), "number": s.number, "marked": s.marked}
+    return {"id": s.id, "bbox": list(s.bbox), "number": s.number, "kind": s.kind, "marked": s.marked}
 
 
 def _page(session, owner: str, page_id: str) -> Page:
@@ -105,9 +105,11 @@ def replace_segments(session, owner: str, page_id: str, items: list) -> dict:
         if item.id:
             s = existing[item.id]
             s.bbox, s.number, s.position = box, item.number, pos
+            if "kind" in item.model_fields_set:   # 보내지 않은 옛 화면이 종류를 지우지 않게
+                s.kind = item.kind
         else:
             session.add(Segment(id=new_id("seg"), owner_id=owner, page_id=page_id, exam_id=page.exam_id,
-                                position=pos, bbox=box, number=item.number))
+                                position=pos, bbox=box, number=item.number, kind=item.kind))
     touch_exam(session, page.exam_id)
     session.commit()
     segs = session.execute(select(Segment).where(Segment.page_id == page_id, Segment.deleted_at.is_(None))

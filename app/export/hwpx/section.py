@@ -5,7 +5,7 @@ from xml.sax.saxutils import escape
 
 from .errors import TemplateError
 from .box_geometry import text_em
-from .builders import BoxPart, Picture, Tab, TablePart, TitlePart
+from .builders import LINE_SEP, BoxPart, Picture, Tab, TablePart, TitlePart
 from .layout import LayoutContext
 
 PARA_ID_BASE = 2_147_483_648  # 문단 id는 카운터로 고유값 부여
@@ -362,23 +362,38 @@ def plain_box_xml(base_id: int, z_order: int, geom, body_paras: str) -> str:
             '</hp:rect>')
 
 
+def _caption_xml(para: str, table_width: int) -> str:
+    if not para:
+        return ""
+    return (f'<hp:caption side="TOP" fullSz="0" width="8504" gap="283" lastWidth="{table_width}">'
+            '<hp:subList id="" textDirection="HORIZONTAL" lineWrap="SQUEEZE" vertAlign="TOP" linkListIDRef="0" '
+            f'linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{para}</hp:subList></hp:caption>')
+
+
 def table_xml(tbl_id: int, z_order: int, t: TablePart, cells: list, v_align: str = "CENTER", out_y: int = 283,
-              in_margin: tuple = (510, 141), out_x: int = 0, cell_margin: tuple = (510, 141)) -> str:
+              in_margin: tuple = (510, 141), out_x: int = 0, cell_margin: tuple = (510, 141), caption: str = "") -> str:
     """표. 샘플(시험지.hwpx)의 hp:tbl 모양을 따르되 위치는 글자처럼 취급(PARA)·쪽 나눔 없음이다 [제안: 한글 확인 필요].
     cells[r][c]는 칸 안 문단 XML. 칸 크기는 최소값이고 한글이 내용에 맞춰 행 높이를 늘린다.
+    caption은 표 제목 문단 XML(없으면 ""). 표 위쪽 캡션으로 outMargin과 inMargin 사이에 넣는다(목표 한글 파일과 같은 자리) [제안: 한글 확인 필요].
     v_align: 칸 안 세로 정렬, out_x·out_y: 표 바깥 좌우·위아래 여백, in_margin: 표 안쪽 여백(좌우, 위아래),
     cell_margin: 칸 여백(좌우, 위아래). 기본값은 본문 표의 값."""
     bid = t.border_id
+    span = {(m[0], m[1]): (m[2], m[3]) for m in t.merges}
+    covered = {(i, j) for r0, c0, rs, cs in t.merges for i in range(r0, r0 + rs) for j in range(c0, c0 + cs)} - set(span)
     rows = []
     for r, row in enumerate(cells):
         tcs = []
         for c, para in enumerate(row):
+            if (r, c) in covered:   # 합쳐진 칸에 덮인 칸은 hp:tc를 만들지 않는다(한글 파일도 그렇다) [제안: 한글 확인 필요]
+                continue
+            rs, cs = span.get((r, c), (1, 1))
+            cell_bid = t.shade_id if (r, c) in t.shaded and t.shade_id else bid
             tcs.append(
-                f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="{bid}">'
+                f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="{cell_bid}">'
                 f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="{v_align}" linkListIDRef="0" '
                 f'linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">{para}</hp:subList>'
-                f'<hp:cellAddr colAddr="{c}" rowAddr="{r}"/><hp:cellSpan colSpan="1" rowSpan="1"/>'
-                f'<hp:cellSz width="{t.col_w[c]}" height="{t.row_h[r]}"/>'
+                f'<hp:cellAddr colAddr="{c}" rowAddr="{r}"/><hp:cellSpan colSpan="{cs}" rowSpan="{rs}"/>'
+                f'<hp:cellSz width="{sum(t.col_w[c:c + cs])}" height="{sum(t.row_h[r:r + rs])}"/>'
                 f'<hp:cellMargin left="{cell_margin[0]}" right="{cell_margin[0]}" top="{cell_margin[1]}" '
                 f'bottom="{cell_margin[1]}"/></hp:tc>')
         rows.append(f'<hp:tr>{"".join(tcs)}</hp:tr>')
@@ -389,8 +404,26 @@ def table_xml(tbl_id: int, z_order: int, t: TablePart, cells: list, v_align: str
             '<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" '
             'vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>'
             f'<hp:outMargin left="{out_x}" right="{out_x}" top="{out_y}" bottom="{out_y}"/>'
+            f'{_caption_xml(caption, t.width)}'
             f'<hp:inMargin left="{in_margin[0]}" right="{in_margin[0]}" top="{in_margin[1]}" bottom="{in_margin[1]}"/>'
             f'{"".join(rows)}</hp:tbl>')
+
+
+def _split_cell_lines(parts):
+    """칸의 조각 목록을 LINE_SEP 자리에서 줄(문단)별 목록으로 나눈다. 줄 구분자가 없으면 [parts] 그대로."""
+    if not isinstance(parts, list) or not any(isinstance(p, str) and LINE_SEP in p for p in parts):
+        return [parts]
+    lines = [[]]
+    for p in parts:
+        if isinstance(p, str):
+            segs = p.split(LINE_SEP)
+            if segs[0]:
+                lines[-1].append(segs[0])
+            for seg in segs[1:]:
+                lines.append([seg] if seg else [])
+        else:
+            lines[-1].append(p)
+    return lines
 
 
 class _Ctx:
@@ -412,8 +445,9 @@ class _Ctx:
             self.n_ipara += 1
             return paragraph_xml(BOX_PARA_BASE + self.n_ipara, t.cell_pr, parts, self)
 
-        cells = [[para(parts) for parts in row] for row in t.rows]
-        return table_xml(TBL_ID_BASE + n, TBL_Z_BASE + n, t, cells)
+        cap = para(t.caption) if t.caption else ""   # 표 제목이 문서 순서로 먼저라 수식 id도 먼저 받는다
+        cells = [["".join(para(seg) for seg in _split_cell_lines(parts)) for parts in row] for row in t.rows]
+        return table_xml(TBL_ID_BASE + n, TBL_Z_BASE + n, t, cells, caption=cap)
 
     def title_table(self, t: TitlePart) -> str:
         n = self.n_tbl

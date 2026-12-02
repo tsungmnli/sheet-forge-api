@@ -32,6 +32,15 @@ def text_em(s: str) -> float:
     return sum(CH_SPACE if c == " " else CH_ASCII if c.isascii() else CH_HANGUL for c in s)
 
 
+CH_TITLE_BRACKET = 1.0   # 제목의 < > 한 글자 폭(em). 한글 글꼴에서 이 기호는 영문 폭(0.55)보다 넓어 상자가 모자라 '>'가 아래로 넘어간다 [제안, 한글에서 확인 필요]
+
+
+def title_em(s: str) -> float:
+    """제목 글자 폭(em). text_em과 같되 < > 〈 〉는 한 글자 폭으로 센다(제목 상자 폭 전용)."""
+    return sum(CH_TITLE_BRACKET if c in "<>〈〉" else CH_SPACE if c == " " else CH_ASCII if c.isascii() else CH_HANGUL
+               for c in s)
+
+
 def display_title(title: str) -> str:
     """'<보기>'는 샘플처럼 '< 보 기 >'로 벌려 쓴다. 다른 제목은 그대로."""
     return "< 보 기 >" if "".join(title.split()) in ("<보기>", "〈보기〉") else title
@@ -53,7 +62,7 @@ def box_width(col_w: float) -> int:
 
 
 def title_size(title: str, font: int) -> tuple:
-    w = round(text_em(title) * font) + 2 * TEXT_MARGIN + round(TITLE_PAD_EM * font)
+    w = round(title_em(title) * font) + 2 * TEXT_MARGIN + round(TITLE_PAD_EM * font)
     h = font + 2 * TEXT_MARGIN + TITLE_H_PAD
     return w, h
 

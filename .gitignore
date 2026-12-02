@@ -16,3 +16,4 @@ __pycache__/
 
 /photos/
 .dev-storage/
+/**/*.ps1

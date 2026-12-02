@@ -54,6 +54,11 @@ def _number(v):
     return s or None
 
 
+def _kind(v):
+    """문제 종류는 essay/normal만 받고 나머지는 None(모름)."""
+    return v if v in ("essay", "normal") else None
+
+
 def union_box(*boxes):
     bs = [b for b in boxes if b is not None]
     if not bs:
@@ -91,13 +96,14 @@ def parse_problems(text: str) -> list:
         whole = union_box(box, choices, figure)
         if whole is None:
             continue
-        out.append({"number": _number(it.get("number")), "box": whole, "choices": choices, "figure": figure})
+        out.append({"number": _number(it.get("number")), "kind": _kind(it.get("kind")), "box": whole,
+                    "choices": choices, "figure": figure})
     return out
 
 
 def _merge(a, b):
     box = union_box(a["box"], b["box"])
-    return {"number": a["number"] or b["number"], "box": box,
+    return {"number": a["number"] or b["number"], "kind": a.get("kind") or b.get("kind"), "box": box,
             "choices": union_box(a["choices"], b["choices"]), "figure": union_box(a["figure"], b["figure"])}
 
 
@@ -165,4 +171,4 @@ def segments_from_llm(text: str) -> list:
     items = [it for it in parse_problems(text) if _area(it["box"]) >= MIN_AREA]
     items = _reading_order(_resolve_overlaps(items))
     return [SegmentDraft(bbox=_r(it["box"]), number=it["number"], choices_bbox=_r(it["choices"]),
-                         figure_bbox=_r(it["figure"])) for it in items]
+                         figure_bbox=_r(it["figure"]), kind=it.get("kind")) for it in items]

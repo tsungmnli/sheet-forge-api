@@ -72,7 +72,7 @@ RESERVED_WORDS = _RESERVED | {v[0].lower() for v in SYMBOLS.values()} | set(FUNC
 UNICODE_CMD = {
     "≤": "le", "≥": "ge", "≠": "ne", "±": "pm", "×": "times", "÷": "div", "·": "cdot", "∞": "infty",
     "∴": "therefore", "∈": "in", "∉": "notin", "⊂": "subset", "∪": "cup", "∩": "cap", "∅": "emptyset",
-    "→": "to", "⇒": "Rightarrow", "⇔": "Leftrightarrow", "∠": "angle", "△": "triangle", "∘": "circ",
+    "→": "to", "⌢": "frown", "⌒": "frown", "⇒": "Rightarrow", "⇔": "Leftrightarrow", "∠": "angle", "△": "triangle", "∘": "circ",
     "∀": "forall", "∥": "parallel", "⫽": "parallel", "⊥": "perp", "□": "Box", "θ": "theta", "π": "pi", "α": "alpha", "β": "beta",
 }
 
@@ -82,7 +82,7 @@ ALIASES = {
     "rightarrow": "to", "implies": "Rightarrow", "iff": "Leftrightarrow", "lbrace": "{", "rbrace": "}",
     "varnothing": "emptyset", "dots": "ldots", "textrm": "mathrm", "text": "text", "mathbb": "mathbb",
     "lvert": "|", "rvert": "|", "overline": "overline", "bar": "overline", "displaystyle": "displaystyle",
-    "overgroup": "overparen", "wideparen": "overparen",   # 호(arc)를 나타내는 같은 뜻의 표기
+    "overgroup": "overparen", "wideparen": "overparen", "overarc": "overparen",   # 호(arc)를 나타내는 같은 뜻의 표기
 }
 
 # 글자 위에 얹는 장식: LaTeX 명령 → 한글 수식 명령. sample.hwpx에서 확인한 표기만 둔다.

@@ -143,15 +143,33 @@ def validate_package(data: bytes) -> list:
             problems.append(f"표 {tid}: rowCnt={e.get('rowCnt')} 실제={len(trs)}")
         if e.get("borderFillIDRef") not in border_ids:
             problems.append(f"표 {tid}: borderFillIDRef={e.get('borderFillIDRef')} 없음")
+        # 합친 칸(cellSpan)이 있으면 덮인 칸의 hp:tc가 없으므로, 칸이 차지하는 (행, 열) 자리로 센다
+        colcnt = int(e.get("colCnt"))
+        grid = {}
         for ri, tr in enumerate(trs):
-            tcs = tr.findall(f"{{{HP}}}tc")
-            if len(tcs) != int(e.get("colCnt")):
-                problems.append(f"표 {tid} {ri}행: 칸 수 {len(tcs)} != colCnt={e.get('colCnt')}")
-            if sum(int(tc.find(f"{{{HP}}}cellSz").get("width")) for tc in tcs) != width:
-                problems.append(f"표 {tid} {ri}행: 칸 폭 합이 표 폭 {width}과 다름")
-            for tc in tcs:
+            nxt = 0
+            for tc in tr.findall(f"{{{HP}}}tc"):
+                addr, span = tc.find(f"{{{HP}}}cellAddr"), tc.find(f"{{{HP}}}cellSpan")
+                r0 = int(addr.get("rowAddr")) if addr is not None else ri
+                c0 = int(addr.get("colAddr")) if addr is not None else nxt
+                rs = int(span.get("rowSpan", 1)) if span is not None else 1
+                cs = int(span.get("colSpan", 1)) if span is not None else 1
+                nxt = c0 + cs
+                if r0 + rs > len(trs) or c0 + cs > colcnt:
+                    problems.append(f"표 {tid} {ri}행: 합친 칸이 표 밖으로 나감")
+                for i in range(r0, r0 + rs):
+                    for j in range(c0, c0 + cs):
+                        if (i, j) in grid:
+                            problems.append(f"표 {tid} {ri}행: 칸이 겹침 ({i},{j})")
+                        grid[(i, j)] = tc
                 if tc.get("borderFillIDRef") not in border_ids:
                     problems.append(f"표 {tid}: 칸의 borderFillIDRef={tc.get('borderFillIDRef')} 없음")
+        for ri in range(len(trs)):
+            cover = {j: grid[(ri, j)] for j in range(colcnt) if (ri, j) in grid}
+            if len(cover) != colcnt:
+                problems.append(f"표 {tid} {ri}행: 칸 수 {len(cover)} != colCnt={e.get('colCnt')}")
+            if sum(int(tc.find(f"{{{HP}}}cellSz").get("width")) for tc in {id(t): t for t in cover.values()}.values()) != width:
+                problems.append(f"표 {tid} {ri}행: 칸 폭 합이 표 폭 {width}과 다름")
     for pr in head.iter(f"{{{HH}}}paraPr"):
         if pr.get("tabPrIDRef") not in tab_ids:
             problems.append(f"paraPr {pr.get('id')}의 tabPrIDRef={pr.get('tabPrIDRef')} 없음")

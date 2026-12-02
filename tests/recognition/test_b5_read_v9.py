@@ -1,11 +1,11 @@
-"""B5-5c~: read_v9 프롬프트와 읽기 스키마의 box·table 블록 (LLM 호출 없음)."""
+"""B5-5c~: read_v19 프롬프트와 읽기 스키마의 box·table 블록 (LLM 호출 없음)."""
 from app.recognition.llm.read import PROMPT_PATH, PROMPT_VERSION, load_prompt
 from app.recognition.llm.schemas import READ_SCHEMA
 
 
 def test_prompt_version_and_placeholder():
-    assert PROMPT_VERSION == "read_v9"
-    assert PROMPT_PATH.name == "read_v9.md"
+    assert PROMPT_VERSION == "read_v19"
+    assert PROMPT_PATH.name == "read_v19.md"
     assert PROMPT_PATH.read_text(encoding="utf-8").count("{{VOCAB}}") == 1
     text = load_prompt()
     assert "{{VOCAB}}" not in text and "\r" not in text
@@ -39,3 +39,13 @@ def test_prompt_keeps_blanks_hangul_formula_and_display_lines():
 def test_prompt_turns_figure_choices_into_one_figure():
     text = load_prompt()
     assert "figure_choices" in text and "그림을 글로 설명하지 않는다" in text
+
+
+def test_prompt_has_vertical_header_merge_example():
+    text = load_prompt()
+    assert "[0,0,2,1]로 적고 아래 칸은 []로 둔다" in text
+    assert "확신이 없으면 합치지 말고" in text   # 보수 규칙 유지
+
+
+def test_prompt_has_cell_line_break_rule():
+    assert "줄바꿈 \\n을 쓴다" in load_prompt()

@@ -41,6 +41,7 @@ class Segment(CommonColumns, Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False)           # 읽는 순서
     bbox: Mapped[list] = mapped_column(JSONB, nullable=False)                # [x0, y0, x1, y1], 보정본 기준 0~1
     number: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    kind: Mapped[str | None] = mapped_column(String(10), nullable=True)   # essay | normal | null(모름). 번호와 따로 둔다
     marked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     __table_args__ = (Index("ix_segments_page_position", "page_id", "position"),
                       Index("ix_segments_exam_marked", "exam_id", "marked"))

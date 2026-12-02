@@ -312,6 +312,12 @@ class Parser:
             return Sqrt(self.parse_arg(), index)
         if name in ("mathrm", "mathbb", "text"):
             return self.text_like(name, tok)
+        if name in ("stackrel", "overset") and self.peek().kind == "lbrace":
+            # 호: 수식 편집기(MathLive)의 호 버튼은 \\stackrel{\\frown}{AB}를 낸다 → 한글 arch{rm AB}
+            t, i = self.t, self.i
+            if i + 2 < len(t) and t[i + 1].kind == "cmd" and t[i + 1].val == "frown" and t[i + 2].kind == "rbrace":
+                self.i += 3
+                return Deco("arch", self.parse_arg())
         if name in vocab.DECO_CMDS:
             return Deco(vocab.DECO_CMDS[name], self.parse_arg())   # bar·arch·vec·dyad·dot(순환소수)
         if name == "left":

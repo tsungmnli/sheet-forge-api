@@ -41,6 +41,17 @@ class WhitenTest(unittest.TestCase):
         self.assertEqual(int(b[50, 90]), 255)           # 배경은 흰색
         self.assertTrue(int(b[50, 10]) < 250)           # 칠은 흰색이 되지 않는다
 
+    def test_vignette_background_is_flattened_to_white_and_dark_fill_stays(self):
+        yy, xx = np.mgrid[0:200, 0:400]
+        r = np.hypot((yy - 100) / 100, (xx - 200) / 200)
+        a = (255 - 22 * np.clip(r, 0, 1) ** 2).astype(np.int32)   # 가운데 255, 가장자리 약 233
+        a[100, :] = 0                 # 검은 선
+        a[20:60, 150:250] = 200       # 균일한 회색 칠(#C8C8C8)
+        b = load(_whiten(to_png(a), "image/png")[0])
+        self.assertEqual(int(b[190, 10]), 255)    # 어둡던 가장자리도 순백
+        self.assertEqual(int(b[100, 30]), 0)      # 선은 그대로
+        self.assertTrue(190 <= int(b[40, 200]) <= 210)   # 칠은 남는다
+
     def test_unreadable_bytes_are_returned_as_is(self):
         self.assertEqual(_whiten(b"not an image", "image/png"), (b"not an image", "image/png"))
 

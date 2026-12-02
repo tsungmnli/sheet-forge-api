@@ -5,6 +5,8 @@
 - choices는 문단 배열 -> {"items": [조각 배열, ...], "layout": "auto"}. 선택지가 없으면 None.
 - figures는 여기서 다루지 않는다. 크롭 좌표를 보정본 좌표로 바꾸고 그림 항목을 만드는 일은 이후 단계이며, 지금은 빈 목록이다.
 - 입력은 바꾸지 않는다."""
+from ...sub_questions import paragraph_to_blocks
+from ...table_merges import clean_merges, clean_shade
 
 
 def _inline(i: dict) -> dict:
@@ -32,7 +34,17 @@ def _block(b: dict) -> dict:
         width = max((len(r) for r in rows), default=0)
         for r in rows:
             r.extend([] for _ in range(width - len(r)))   # 빈 칸 = 빈 조각 목록
-        return {"type": "table", "rows": rows}
+        out = {"type": "table", "rows": rows}
+        cap = [_inline(i) for i in b.get("caption") or []]
+        if cap:
+            out["caption"] = cap
+        merges, _ = clean_merges(rows, b.get("merges"))   # 한계로 잘린 행·열 밖으로 나간 묶음은 버린다
+        if merges:
+            out["merges"] = merges
+        shade, _ = clean_shade(rows, b.get("shade"))
+        if shade:
+            out["shade"] = shade
+        return out
     return {"type": "paragraph", "inlines": _inlines(b)}
 
 
@@ -49,7 +61,13 @@ def count_clamped(obj: dict) -> int:
 
 
 def to_content(obj: dict) -> dict:
-    stem = [_block(b) for b in obj["stem"]]
+    stem = []
+    for b in obj["stem"]:
+        blk = _block(b)
+        if blk["type"] == "paragraph":   # 소문항(1-1. (2))은 따로 블록(sub)으로 나눈다
+            stem.extend(paragraph_to_blocks(blk["inlines"]))
+        else:
+            stem.append(blk)
     ch = obj.get("choices")
     choices = {"items": [_inlines(p) for p in ch], "layout": "auto"} if ch else None
     return {"stem": stem, "choices": choices, "figures": []}

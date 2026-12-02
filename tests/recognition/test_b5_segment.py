@@ -35,7 +35,7 @@ ONE = json.dumps({"problems": [{"number": "3", "box_2d": [100, 50, 300, 480],
 class SegmentTest(unittest.TestCase):
     def test_prompt_file_is_the_confirmed_one(self):
         text = load_prompt()
-        self.assertEqual(PROMPT_PATH.name, "segment_v3.md")
+        self.assertEqual(PROMPT_PATH.name, "segment_v6.md")
         for key in ("box_2d", "choices_box_2d", "figure_box_2d", "[ymin, xmin, ymax, xmax]"):
             self.assertIn(key, text)
         self.assertNotIn("\r", text)
@@ -70,8 +70,10 @@ class SegmentTest(unittest.TestCase):
 
     def test_schema_requires_all_fields(self):
         item = SEGMENT_SCHEMA["properties"]["problems"]["items"]
-        self.assertEqual(item["required"], ["number", "box_2d", "choices_box_2d", "figure_box_2d"])
+        self.assertEqual(item["required"], ["number", "kind", "box_2d", "choices_box_2d", "figure_box_2d"])
         self.assertTrue(item["properties"]["choices_box_2d"]["nullable"])
+        self.assertEqual(item["properties"]["kind"]["enum"], ["essay", "normal"])
+        self.assertTrue(item["properties"]["kind"]["nullable"])
 
 
 if __name__ == "__main__":

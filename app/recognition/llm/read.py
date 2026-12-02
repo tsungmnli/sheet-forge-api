@@ -12,18 +12,19 @@ from ...export.math import vocab as V
 from .. import meter
 from ..ports import LlmLimits
 from .repair import normalize_read
+from ...table_merges import clean_merges, clean_shade
 from .schemas import READ_SCHEMA
 from .segment import shrink_for_segment
 
 log = logging.getLogger("sheet_forge.recognition")
 
-PROMPT_VERSION = "read_v9"
+PROMPT_VERSION = "read_v19"
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / (PROMPT_VERSION + ".md")
 READ_LONG_SIDE = 1000       # 설계 6.1: 크롭을 긴 변 약 1,000px로(작으면 확대하지 않는다)
 DEFAULT_MAX_OUTPUT = 4096   # 설계는 약 2,000. 추론 설정(B5-3b)이 정해지기 전이라 넉넉히 둔다
 
 # 파서(app/export/math/parser.py)가 다루는 구조 명령. 기호·함수는 vocab.py에서 뽑는다.
-STRUCT = r"\frac{분자}{분모}, \sqrt{}, 위 첨자 ^, 아래 첨자 _, \overline{}, \dot{}(글자 위 점), \left … \right, \begin{cases} … \end{cases}, \text{}, \mathrm{}"
+STRUCT = r"\frac{분자}{분모}, \sqrt{}, 위 첨자 ^, 아래 첨자 _, \overline{}, 호 \stackrel{\frown}{AB}, \dot{}(글자 위 점), \left … \right, \begin{cases} … \end{cases}, \text{}, \mathrm{}"
 
 
 class ReadParseError(ValueError):
@@ -114,7 +115,23 @@ def _block(b):
         if not isinstance(rows, list) or not all(isinstance(r, list) for r in rows):
             raise ReadParseError("bad_shape")
         rows = [[_inlines(c) for c in r] for r in rows]
-        return {"type": "table", "rows": rows} if any(rows) else None
+        if not any(rows):
+            return None
+        out = {"type": "table", "rows": rows}
+        cap = _inlines(b["caption"]) if b.get("caption") is not None else []
+        if cap:
+            out["caption"] = cap   # 표 제목(표 위에 따로 인쇄된 글) — 한글의 표 캡션이 된다
+        merges, dropped = clean_merges(rows, b.get("merges"))
+        if dropped:
+            log.warning("표 칸 합치기 %d개를 버림(모양·범위·겹침·덮인 칸의 글)", dropped)
+        if merges:
+            out["merges"] = merges
+        shade, sdropped = clean_shade(rows, b.get("shade"))
+        if sdropped:
+            log.warning("표 음영 %d개를 버림(범위 밖·모양)", sdropped)
+        if shade:
+            out["shade"] = shade
+        return out
     raise ReadParseError("bad_shape")
 
 def _merge_split_boxes(v):

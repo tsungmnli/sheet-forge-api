@@ -11,7 +11,7 @@ from ..ports import LlmLimits
 from ..vision.segment_post import SegmentParseError, segments_from_llm
 from .schemas import SEGMENT_SCHEMA
 
-PROMPT_VERSION = "segment_v3"
+PROMPT_VERSION = "segment_v6"
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / (PROMPT_VERSION + ".md")
 DEFAULT_LONG_SIDE = 1500    # 설계 5.1 / 8.3 SEGMENT_IMAGE_LONG_SIDE
 DEFAULT_MAX_OUTPUT = 8192   # 추론 토큰이 출력 한도를 나눠 쓰다 JSON이 잘리는 일을 막으려고 넉넉히 둔다

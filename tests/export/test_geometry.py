@@ -55,6 +55,12 @@ class Geometry(unittest.TestCase):
         self.assertEqual(script("\u25a1ABCD"), "\u25a1 rm A B C D")
         self.assertIn("= \u25a1 bar {rm N M}", script(r"\overline{AB}=\Box\overline{NM}"))
 
+    def test_arc_from_editor_button_becomes_arch(self):
+        # 수식 편집기(MathLive)의 호 버튼이 내는 \\stackrel{\\frown}{DC}는 한글 arch{rm DC}다
+        self.assertEqual(script(r"\stackrel{\frown}{DC}=9"), "arch {rm D C} = 9")
+        self.assertEqual(script(r"\overset{\frown}{DC}"), "arch {rm D C}")
+        self.assertFalse(convert(r"\stackrel{a}{DC}").ok)
+
     def test_widehat_is_still_blocked(self):
         # 각 위의 모자와 호가 섞여 쓰이므로, 한글 표기를 확인하기 전에는 풀지 않는다
         self.assertFalse(convert(r"\widehat{AB}").ok)

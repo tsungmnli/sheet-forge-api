@@ -74,6 +74,7 @@ class SegmentOut(BaseModel):
     id: str
     bbox: list[float]
     number: str | None = None
+    kind: Literal["essay", "normal"] | None = None   # 논술형 여부. 모르면 null
     marked: bool
 
 
@@ -119,6 +120,7 @@ class SegmentItemIn(BaseModel):
     id: str | None = None
     bbox: list[float] = Field(min_length=4, max_length=4)
     number: str | None = Field(None, max_length=20)
+    kind: Literal["essay", "normal"] | None = None   # 안 보내면 그대로 둔다
 
 
 class SegmentsPutIn(BaseModel):

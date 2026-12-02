@@ -6,6 +6,8 @@ from ..math.convert import convert
 from .images import load_image
 from .preset import mm_to_hwp
 from .report import ExportReport
+from ...sub_questions import SUB_HEAD as _SUB_HEAD, split_sub_questions
+from ...table_merges import clean_merges, clean_shade
 from . import box_geometry as bg
 
 _BAD_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
@@ -74,6 +76,10 @@ class TablePart:
     row_h: list
     cell_pr: int = 0
     border_id: int = 0
+    shaded: set = field(default_factory=set)   # 회색 음영을 칠할 (행, 열) 칸(합친 칸은 왼쪽 위 칸). 비면 음영 없음
+    shade_id: int = 0   # 음영 칸의 borderFill id(exporter가 정한다)
+    caption: list | None = None   # 표 제목 조각 목록(문단 조각). 한글의 표 캡션(위쪽)이 된다
+    merges: list = field(default_factory=list)   # [[행, 열, 세로 칸 수, 가로 칸 수], ...] 합친 칸 묶음(0부터). 덮인 칸은 내보내지 않는다
 
     @property
     def width(self) -> int:
@@ -91,15 +97,18 @@ class Tab:
 
 TAB = Tab()
 
+INNER_GAP_EM = 0.6   # 소문항 안에서 표·상자 앞뒤에 두는 간격(글자 크기 배수)
+
 
 @dataclass
 class ParagraphSpec:
     parts: list = field(default_factory=list)  # str | Equation, 순서대로
     keep_with_next: bool = False
     keep_lines: bool = False
-    role: str = "body"  # number | body | choice | blank
+    role: str = "body"  # number | body | sub(소문항) | choice | blank
     problem_id: str | None = None
     tab_cols: int = 0   # 선택지 행의 열 수(탭 정지 계산용). 0이면 해당 없음
+    gap_em: float = 0.0  # 문단 위 간격(글자 크기 배수). 소문항 안의 표·상자·이어지는 문단에 쓴다
 
     @property
     def text(self) -> str:
@@ -245,7 +254,7 @@ def _choice_rows(items: list, pid, report: ExportReport, layout, safety: float) 
 
 
 def build_problem_paragraphs(problem: dict, number_text: str, report: ExportReport, layout=None,
-                             safety: float = 0.10, images=None, default_fig_mm=None):
+                             safety: float = 0.10, images=None, default_fig_mm=None, sub_blank_lines: int = 0):
     """번호 문단 + stem 문단들. keep은 문항 안에서의 위치로 정한다(마지막 문단만 keepWithNext=0) [검증 4.5].
     layout(LayoutContext)을 주면 단 폭에 맞춰 수식 `#` 줄바꿈을 결정한다. None이면 줄바꿈하지 않는다."""
     pid = problem.get("id")
@@ -268,22 +277,44 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
     if missing:
         return None
     specs = [ParagraphSpec([number_text], role="number", problem_id=pid)]
+    in_sub = False     # 소문항 머리가 나온 뒤인가(다음 소문항 머리 전까지 한 소문항)
+    after_obj = False  # 바로 앞이 표·상자인가
     for bi, block in enumerate(content.get("stem") or []):
         if block.get("type") == "box":
             spec = _box_spec(block, bi, pid, report, layout)
             if spec is not None:
+                if in_sub:
+                    spec.gap_em = INNER_GAP_EM
                 specs.append(spec)
+                after_obj = True
             continue
         if block.get("type") == "table":
             spec = _table_spec(block, bi, pid, report, layout)
             if spec is not None:
+                if in_sub:
+                    spec.gap_em = INNER_GAP_EM
                 specs.append(spec)
+                after_obj = True
             continue
-        if block.get("type", "paragraph") != "paragraph":
+        if block.get("type", "paragraph") not in ("paragraph", "sub"):
             report.add("NOT_IMPLEMENTED", "warn", f"블록 종류 '{block.get('type')}'는 아직 지원하지 않아 제외함", pid, "stem")
             continue
-        specs.append(ParagraphSpec(_paragraph_parts(block.get("inlines"), pid, report, max_em, f"stem[{bi}]"),
-                                   role="body", problem_id=pid))
+        is_sub_block = block.get("type") == "sub"   # 소문항 블록: 문단 위에 간격. 옛 문단은 머리(1-1. (2))를 보고 판정한다
+        for si, inl in enumerate(split_sub_questions(block.get("inlines"))):
+            parts = _paragraph_parts(inl, pid, report, max_em, f"stem[{bi}]" + (f".{si}" if si else ""))
+            role = "sub" if is_sub_block or _is_sub_head(parts) else "body"
+            spec = ParagraphSpec(parts, role=role, problem_id=pid)
+            if role == "sub":
+                if len(specs) > 1:   # 소문항 앞 빈 줄(문항 사이 빈 줄과 같은 방식). 번호 문단 바로 뒤 첫 소문항에는 넣지 않는다
+                    for _ in range(sub_blank_lines):
+                        gap = blank_paragraph()
+                        gap.problem_id = pid   # 문항 안의 빈 줄: 아래 keep 처리로 다음 소문항과 같은 쪽에 둔다
+                        specs.append(gap)
+                in_sub = True
+            elif in_sub and after_obj:
+                spec.gap_em = INNER_GAP_EM   # 소문항 안에서 표·상자 뒤에 이어지는 글
+            after_obj = False
+            specs.append(spec)
     specs.extend(ParagraphSpec([p], role="figure", problem_id=pid) for p in figs["after_stem"])
     items = [it for it in (content.get("choices") or {}).get("items") or [] if it]
     if items:
@@ -296,6 +327,22 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
 
 
 # ---------------------------------------------------------------- 상자 [샘플 시험지.hwpx 기준]
+def _split_inline_lines(inlines):
+    """인라인 목록을 text 안의 줄바꿈(\\n) 자리에서 줄별 인라인 목록으로 나눈다. 빈 줄은 버린다.
+    본문 글은 줄바꿈이 공백이 되지만(clean_text), 상자 안은 사진의 줄 나눔을 지키려고 문단으로 나눈다."""
+    lines = [[]]
+    for il in inlines or []:
+        if isinstance(il, dict) and il.get("t") == "text" and il.get("v"):
+            segs = str(il["v"]).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+            if segs[0]:
+                lines[-1].append({**il, "v": segs[0]})
+            for seg in segs[1:]:
+                lines.append([{**il, "v": seg}] if seg.strip() else [])
+        else:
+            lines[-1].append(il)
+    return [ln for ln in lines if ln]
+
+
 def _box_spec(block: dict, bi: int, pid, report: ExportReport, layout):
     """box 블록({"type":"box","title":"<보기>" | "","paragraphs":[{"inlines":[...]} | [...], ...]}) → 상자 문단.
     title이 비어 있거나 없으면 제목 없는 상자(글상자 하나)로, 있으면 <보기> 상자(묶음 개체)로 만든다.
@@ -311,11 +358,12 @@ def _box_spec(block: dict, bi: int, pid, report: ExportReport, layout):
     lines, plan = [], []
     for k, para in enumerate(block.get("paragraphs") or []):
         inl = para.get("inlines") if isinstance(para, dict) else para
-        parts = _paragraph_parts(inl, pid, report, max_em, f"{path}.paragraphs[{k}]")
-        em = sum(bg.text_em(p) if isinstance(p, str) else p.width_em * ratio for p in parts)
-        n_eq = sum(1 for p in parts if isinstance(p, Equation))
-        lines.append(parts)
-        plan.append((bg.line_rows(em, n_eq, text_w, font), n_eq > 0))
+        for chunk in _split_inline_lines(inl) or [inl]:   # 사진에서 줄이 바뀐 자리는 상자 안에서도 줄을 바꾼다
+            parts = _paragraph_parts(chunk, pid, report, max_em, f"{path}.paragraphs[{k}]")
+            em = sum(bg.text_em(p) if isinstance(p, str) else p.width_em * ratio for p in parts)
+            n_eq = sum(1 for p in parts if isinstance(p, Equation))
+            lines.append(parts)
+            plan.append((bg.line_rows(em, n_eq, text_w, font), n_eq > 0))
     if not lines:
         report.add("BOX_EMPTY", "warn", "내용이 없는 상자를 제외함", pid, path)
         return None
@@ -363,10 +411,37 @@ def _cell_inlines(cell):
     return cell.get("inlines") if isinstance(cell, dict) else cell
 
 
+# 표 칸 안에서 사진의 줄바꿈을 지키기 위한 줄 구분자. 본문 글은 줄바꿈이 공백이 되지만(clean_text), 칸은 이 글자로 바꿔 두었다가 내보낼 때 문단으로 나눈다.
+LINE_SEP = "\u2028"
+
+
+def _keep_cell_lines(inlines):
+    out = []
+    for il in inlines or []:
+        if isinstance(il, dict) and il.get("t") == "text" and il.get("v"):
+            v = str(il["v"]).replace("\r\n", "\n").replace("\r", "\n").replace("\n", LINE_SEP)
+            il = {**il, "v": v}
+        out.append(il)
+    return out
+
+
+def _cell_em(cell, ratio):
+    """칸의 글 폭(em). 줄이 나뉜 칸은 가장 긴 줄의 폭."""
+    lines = [0.0]
+    for p in cell:
+        if isinstance(p, str):
+            segs = p.split(LINE_SEP)
+            lines[-1] += bg.text_em(segs[0])
+            lines.extend(bg.text_em(x) for x in segs[1:])
+        else:
+            lines[-1] += p.width_em * ratio
+    return max(lines)
+
+
 def _table_spec(block: dict, bi: int, pid, report: ExportReport, layout):
     """table 블록({"type":"table","rows":[[셀, ...], ...]}; 셀 = 인라인 목록 또는 {"inlines":[...]}) → 표 문단.
     표 폭은 단 폭에서 샘플만큼 줄이고, 열 폭은 내용 길이에 비례해 나눈다. 모든 셀은 가운데 정렬.
-    행이 짧으면 빈 셀로 채운다. 셀 합치기·음영은 아직 지원하지 않는다."""
+    행이 짧으면 빈 셀로 채운다. 칸 합치기(merges)는 내보내고, 음영은 아직 지원하지 않는다."""
     path = f"stem[{bi}]"
     col_w = layout.col_w if layout else bg.DEFAULT_COL_W
     font = layout.font_hwp if layout else 1000
@@ -377,18 +452,47 @@ def _table_spec(block: dict, bi: int, pid, report: ExportReport, layout):
     if not raw or ncols == 0:
         report.add("TABLE_EMPTY", "warn", "내용이 없는 표를 제외함", pid, path)
         return None
+    all_rows = block.get("rows") or []
+    merges, dropped = clean_merges(all_rows, block.get("merges")) if len(raw) == len(all_rows) else ([], 1 if block.get("merges") else 0)
+    if dropped:
+        report.add("TABLE_MERGE_INVALID", "warn", f"칸 합치기 {dropped}개가 올바르지 않아 합치지 않음", pid, path)
+    span = {(m[0], m[1]): (m[2], m[3]) for m in merges}
+    covered = {(i, j) for r0, c0, rs, cs in merges for i in range(r0, r0 + rs) for j in range(c0, c0 + cs)} - set(span)
     rows = []
     for ri, r in enumerate(raw):
-        row = [_paragraph_parts(_cell_inlines(c), pid, report, float("inf"), f"{path}.rows[{ri}][{ci}]")
+        row = [_paragraph_parts(_keep_cell_lines(_cell_inlines(c)), pid, report, float("inf"), f"{path}.rows[{ri}][{ci}]")
                for ci, c in enumerate(r)]
         rows.append(row + [[] for _ in range(ncols - len(row))])
-    stats = [[(sum(bg.text_em(p) if isinstance(p, str) else p.width_em * ratio for p in cell),
+    stats = [[(_cell_em(cell, ratio),
                sum(1 for p in cell if isinstance(p, Equation)),
                any(isinstance(p, Equation) for p in cell)) for cell in row] for row in rows]
-    weights = [max(s[j][0] for s in stats) + 2 * bg.CELL_MARGIN_X / font for j in range(ncols)]
+    base = [0.0] * ncols
+    for ri, s in enumerate(stats):
+        for j, st in enumerate(s):
+            if (ri, j) in covered:
+                continue
+            cs = span.get((ri, j), (1, 1))[1]
+            for k in range(j, j + cs):   # 가로로 합친 칸의 글 폭은 걸친 열들이 나눠 가진다
+                base[k] = max(base[k], st[0] / cs)
+    weights = [b + 2 * bg.CELL_MARGIN_X / font for b in base]
     widths = bg.split_widths(weights, bg.table_width(col_w))
-    heights = [bg.row_height(s, widths, font, pct) for s in stats]
-    return ParagraphSpec([TablePart(rows, widths, heights)], role="table", problem_id=pid)
+    heights = []
+    for ri, s in enumerate(stats):
+        use = [(j, st) for j, st in enumerate(s) if (ri, j) not in covered and span.get((ri, j), (1, 1))[0] == 1]
+        heights.append(bg.row_height([st for _, st in use],
+                                     [sum(widths[j:j + span.get((ri, j), (1, 1))[1]]) for j, _ in use], font, pct))
+    shade, sdropped = clean_shade(all_rows, block.get("shade")) if len(raw) == len(all_rows) else (None, 1 if block.get("shade") else 0)
+    if sdropped:
+        report.add("TABLE_SHADE_INVALID", "warn", f"표 음영 {sdropped}개가 올바르지 않아 칠하지 않음", pid, path)
+    shaded = set()
+    if shade:
+        srows, scols = set(shade.get("rows") or []), set(shade.get("cols") or [])
+        shaded = {(r, c) for r in range(len(rows)) for c in range(ncols)
+                  if (r in srows or c in scols) and (r, c) not in covered}
+    cap = block.get("caption")
+    cap_parts = _paragraph_parts(_cell_inlines(cap), pid, report, float("inf"), f"{path}.caption") if cap else None
+    return ParagraphSpec([TablePart(rows, widths, heights, merges=merges, shaded=shaded, caption=cap_parts or None)],
+                         role="table", problem_id=pid)
 
 
 # ---------------------------------------------------------------- 그림 [설계 11장, 검증 4.7.2]
@@ -424,6 +528,37 @@ def _figure_picture(fig: dict, k: int, pid, report: ExportReport, layout, images
         if h > avail:
             report.add("FIGURE_TALL", "warn", f"그림 높이 {h}가 쪽에서 쓸 수 있는 높이 {avail}(추정)를 넘음", pid, where)
     return Picture(img.png, w, h, 0, img.width_px * PX_HWP, img.height_px * PX_HWP)
+
+
+# ---------------------------------------------------------------- 소문항
+# 분리 규칙은 app/sub_questions.py(읽기 결과 저장 때도 같이 쓴다). split_sub_questions는 여기서도 그대로 가져다 쓸 수 있다.
+
+
+def _is_sub_head(parts: list) -> bool:
+    return bool(parts) and isinstance(parts[0], str) and _SUB_HEAD.match(parts[0]) is not None
+
+
+_ESSAY_SUB = re.compile(r"\s*\d{1,2}-\d{1,2}[.)]")
+
+
+def is_essay(problem: dict) -> bool:
+    """논술형인가. 저장된 종류(source_kind: essay/normal)가 있으면 그대로 따른다.
+    없으면(종류를 저장하기 전에 읽은 문항) 선택지가 없고 `1-1.` 같은 소문항 문단이 있을 때만 논술형으로 본다."""
+    kind = problem.get("source_kind")
+    if kind in ("essay", "normal"):
+        return kind == "essay"
+    content = problem.get("content") or {}
+    if any((content.get("choices") or {}).get("items") or []):
+        return False
+    for block in content.get("stem") or []:
+        if block.get("type", "paragraph") not in ("paragraph", "sub"):
+            continue
+        for inl in split_sub_questions(block.get("inlines")):
+            first = inl[0] if inl else {}
+            v = first.get("v") if first.get("t") == "text" else None
+            if isinstance(v, str) and _ESSAY_SUB.match(v):
+                return True
+    return False
 
 
 def blank_paragraph() -> ParagraphSpec:

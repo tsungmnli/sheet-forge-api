@@ -88,5 +88,83 @@ class RepairTest(unittest.TestCase):
         self.assertEqual(normalize_read(obj), 0)
 
 
+class BracketBoxMergeTest(unittest.TestCase):
+    @staticmethod
+    def _box(title, *lines):
+        return {"type": "box", "title": title, "paragraphs": [{"inlines": [T(x)]} for x in lines]}
+
+    def test_merges_adjacent_bracket_titled_boxes(self):
+        obj = {"stem": [self._box("[준비물]", "반구 2개, 끈"), self._box("[활동 방법]", "구를 반으로 나눈다.")], "choices": None}
+        normalize_read(obj)
+        self.assertEqual(len(obj["stem"]), 1)
+        box = obj["stem"][0]
+        self.assertIsNone(box["title"])
+        self.assertEqual([p["inlines"][0]["v"] for p in box["paragraphs"]],
+                         ["[준비물]", "반구 2개, 끈", "[활동 방법]", "구를 반으로 나눈다."])
+
+    def test_keeps_single_or_non_bracket_boxes(self):
+        obj = {"stem": [self._box("[보기]", "가"), self._box("<보기>", "나"), self._box("[조건]", "다")], "choices": None}
+        normalize_read(obj)
+        self.assertEqual([b["title"] for b in obj["stem"]], ["[보기]", "<보기>", "[조건]"])
+
+
+class ArcAndCircledTest(unittest.TestCase):
+    def _fix(self, *items):
+        obj = {"stem": [{"type": "paragraph", "inlines": list(items)}], "choices": None}
+        normalize_read(obj)
+        return obj["stem"][0]["inlines"]
+
+    def test_widehat_two_letters_becomes_stackrel_frown(self):
+        out = self._fix({"t": "math", "v": None, "latex": r"\widehat{DC}=9"})
+        self.assertEqual(out[0]["latex"], r"\stackrel{\frown}{DC}=9")
+
+    def test_other_arc_spellings_become_stackrel_frown(self):
+        for src in (r"\overarc{DC}", r"\overparen{DC}", r"\wideparen{DC}", r"\overgroup{DC}"):
+            out = self._fix({"t": "math", "v": None, "latex": src})
+            self.assertEqual(out[0]["latex"], r"\stackrel{\frown}{DC}")
+
+    def test_widehat_three_letters_is_left_alone(self):
+        out = self._fix({"t": "math", "v": None, "latex": r"\widehat{ABC}"})
+        self.assertEqual(out[0]["latex"], r"\widehat{ABC}")
+
+    def test_circled_number_only_math_becomes_text(self):
+        out = self._fix({"t": "math", "v": None, "latex": "❷"}, {"t": "text", "v": "에서 끈으로", "latex": None})
+        self.assertEqual([i["t"] for i in out], ["text"])
+        self.assertEqual(out[0]["v"], "❷에서 끈으로")
+
+
+class EssaySubquestionTest(unittest.TestCase):
+    @staticmethod
+    def _para(*items):
+        return {"type": "paragraph", "inlines": list(items)}
+
+    def test_subquestion_number_in_math_becomes_text(self):
+        obj = {"stem": [self._para({"t": "math", "v": None, "latex": "(1)"},
+                                   {"t": "text", "v": "전체 학생 수를 구하시오. (3점)", "latex": None})], "choices": None}
+        normalize_read(obj)
+        inl = obj["stem"][0]["inlines"]
+        self.assertEqual([i["t"] for i in inl], ["text"])
+        self.assertEqual(inl[0]["v"], "(1) 전체 학생 수를 구하시오. (3점)")
+
+    def test_math_starting_a_normal_line_is_left_alone(self):
+        obj = {"stem": [self._para({"t": "math", "v": None, "latex": "x+1"},
+                                   {"t": "text", "v": "의 값은?", "latex": None})], "choices": None}
+        normalize_read(obj)
+        self.assertEqual(obj["stem"][0]["inlines"][0]["t"], "math")
+
+    def test_subpoint_sum_mismatch_goes_to_uncertain(self):
+        mk = lambda s: self._para({"t": "text", "v": s, "latex": None})
+        obj = {"stem": [mk("(1) 가 (3점)"), mk("(2) 나 (4점)")], "choices": None, "points": 10, "uncertain": []}
+        normalize_read(obj)
+        self.assertEqual(len(obj["uncertain"]), 1)
+        self.assertIn("7", obj["uncertain"][0]["reason"])
+
+    def test_subpoint_sum_match_adds_nothing(self):
+        mk = lambda s: self._para({"t": "text", "v": s, "latex": None})
+        obj = {"stem": [mk("(1) 가 (3점)"), mk("(2) 나 (7점)")], "choices": None, "points": 10, "uncertain": []}
+        normalize_read(obj)
+        self.assertEqual(obj["uncertain"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

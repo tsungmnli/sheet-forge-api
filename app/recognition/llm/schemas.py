@@ -7,9 +7,10 @@ SEGMENT_SCHEMA = {
     "type": "object",
     "properties": {"problems": {"type": "array", "items": {
         "type": "object",
-        "properties": {"number": {"type": "string", "nullable": True}, "box_2d": _BOX,
+        "properties": {"number": {"type": "string", "nullable": True},
+                       "kind": {"type": "string", "enum": ["essay", "normal"], "nullable": True}, "box_2d": _BOX,
                        "choices_box_2d": _BOX_OR_NULL, "figure_box_2d": _BOX_OR_NULL},
-        "required": ["number", "box_2d", "choices_box_2d", "figure_box_2d"]}}},
+        "required": ["number", "kind", "box_2d", "choices_box_2d", "figure_box_2d"]}}},
     "required": ["problems"],
 }
 
@@ -37,7 +38,12 @@ _BLOCK = {"anyOf": [
      "required": ["type", "title", "paragraphs"]},
     {"type": "object",
      "properties": {"type": {"type": "string", "enum": ["table"]},
-                    "rows": {"type": "array", "items": {"type": "array", "items": _INLINES}}},
+                    "rows": {"type": "array", "items": {"type": "array", "items": _INLINES}},
+                    "caption": _INLINES,
+                    "shade": {"type": "object",
+                              "properties": {"rows": {"type": "array", "items": {"type": "integer"}},
+                                             "cols": {"type": "array", "items": {"type": "integer"}}}},
+                    "merges": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}}},
      "required": ["type", "rows"]},
 ]}
 

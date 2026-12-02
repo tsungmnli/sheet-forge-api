@@ -18,6 +18,15 @@ def _t(v): return {"t": "text", "v": v, "latex": None}
 def _m(s): return {"t": "math", "v": None, "latex": s}
 
 
+# 호: 모델이 \\widehat{DC}·\\overarc{DC}로 쓰면 변환기가 막거나 웹 수식 편집기(MathLive)가 모르는 명령으로 보여 준다.
+# 편집기에서 호를 고르면 나오는 \\stackrel{\\frown}{AB}(변환기는 arch{rm AB}로 바꾼다)로 통일한다. widehat은 대문자 두 글자일 때만 호로 본다(세 글자는 각일 수 있다).
+_ARC = re.compile(r"\\widehat\s*\{\s*(?:\\mathrm\s*\{\s*)?([A-Z]{2})\s*\}?\s*\}")
+_STACK = r"\\stackrel{\\frown}{\1}"
+_ARC_NAMES = re.compile(r"\\(?:overarc|overparen|wideparen|overgroup)\s*\{([^{}]*)\}")
+# 동그라미 숫자·한글(① ❶ ㉠ ㈠)은 수식이 아니라 글자다. math 조각이 이것뿐이면 text 조각으로 돌린다.
+_CIRCLED = re.compile(r"^\s*([\u2460-\u2473\u2776-\u277f\u24eb-\u24f4\u3200-\u321e\u3260-\u327e]+)\s*$")
+
+
 _CTRL = {"\t": "\\t", "\x0c": "\\f", "\x08": "\\b", "\r": "\\r", "\n": "\\n"}
 _CTRL_RE = re.compile("[\t\x0c\x08\r\n]")
 
@@ -142,7 +151,11 @@ def _fix_inlines(inl):
         if it["t"] == "text" and it.get("v"):
             new += _split_vars(it["v"])
         elif it["t"] == "math" and it.get("latex"):
-            new += _split_hangul(it["latex"])
+            cm = _CIRCLED.match(it["latex"])
+            if cm:
+                new.append(_t(cm.group(1)))
+                continue
+            new += _split_hangul(_ARC_NAMES.sub(_STACK, _ARC.sub(_STACK, it["latex"])))
         else:
             new.append(it)
     new = _merge(new)
@@ -168,12 +181,98 @@ def _merge_paragraphs(paras):
             pt, ct = _plain(prev), _plain(cur)
             math_only = not ct.replace("§", "").strip()   # 가운데 놓인 식 한 줄
             if prev and cur and prev[-1]["t"] == "text" and pt.strip() and not _END.search(pt) and not _MARK.match(ct) \
-                    and not math_only:
+                    and not math_only and not _BRACKET_TITLE.match(ct.strip()):   # [활동 방법]처럼 대괄호만 있는 줄은 제목이라 잇지 않는다
                 out[-1]["inlines"] = _merge(prev + [_t(" ")] + cur); n += 1
                 continue
         out.append(p)
     paras[:] = out
     return n
+
+
+_BRACKET_TITLE = re.compile(r"^\[[^\[\]]{1,20}\]$")
+
+
+def _merge_bracket_boxes(stem):
+    """제목이 둘 다 [준비물]·[활동 방법]처럼 대괄호 모양인 이웃한 상자는 모델이 상자 하나를 쪼갠 것으로 보고 합친다.
+    합친 상자의 title은 null이고, 각 제목은 자기 줄(문단)로 넣는다. 한쪽이라도 대괄호 제목이 아니면 건드리지 않는다."""
+    def bracket(b):
+        return b.get("type") == "box" and bool(_BRACKET_TITLE.match((b.get("title") or "").strip()))
+
+    def lines(b):
+        return [{"inlines": [_t(b["title"].strip())]}] + list(b.get("paragraphs") or [])
+
+    out, n, run = [], 0, False   # run: out[-1]이 이미 합쳐진 상자인가
+    for blk in stem:
+        if out and bracket(blk) and (run or bracket(out[-1])):
+            prev = out[-1]
+            prev["paragraphs"] = (list(prev.get("paragraphs") or []) if run else lines(prev)) + lines(blk)
+            prev["title"] = None
+            run = True
+            n += 1
+            continue
+        out.append(blk)
+        run = False
+    stem[:] = out
+    return n
+
+
+# 논술형 소문항: 줄 앞 번호 (1)·1-1.이 수식 조각으로 들어오면 글로 돌리고, 소문항 배점의 합이 총점과 다르면 uncertain에 남긴다.
+_SUBNUM = re.compile(r"^\s*(?:\(\s*\d{1,2}\s*\)|\d{1,2}\s*[-－]\s*\d{1,2}\s*\.?)\s*$")
+_SUBPTS = re.compile(r"[(\[（]\s*(\d+(?:\.\d+)?)\s*점\s*[)\]）]")
+
+
+def _fix_subnumbers(stem):
+    n = 0
+    for blk in stem:
+        inl = blk.get("inlines") if blk.get("type") == "paragraph" else None
+        if inl and len(inl) > 1 and inl[0].get("t") == "math" and _SUBNUM.match(inl[0].get("latex") or "") \
+                and inl[1].get("t") == "text":
+            sep = "" if (inl[1].get("v") or "")[:1].isspace() else " "
+            inl[0] = _t(re.sub(r"\s+", "", inl[0]["latex"]) + sep)
+            blk["inlines"] = _merge(inl)
+            n += 1
+    return n
+
+
+def _check_subpoints(obj):
+    """소문항 배점((3점)·[2점])이 둘 이상이고 총점(points)이 있는데 합이 다르면 uncertain에 남긴다(읽기 오류 단서). 내용은 남기지 않는다."""
+    total = obj.get("points")
+    subs = [float(m.group(1)) for blk in obj.get("stem") or [] if blk.get("type") == "paragraph"
+            for m in _SUBPTS.finditer(_plain(blk.get("inlines") or []))]
+    if total is None or len(subs) < 2 or abs(sum(subs) - total) < 1e-6:
+        return
+    fmt = lambda x: str(int(x)) if float(x).is_integer() else str(x)
+    obj.setdefault("uncertain", []).append(
+        {"where": "배점", "reason": f"소문항 배점의 합({fmt(sum(subs))})이 총점({fmt(total)})과 다릅니다"})
+
+
+def _check_table_merges(obj):
+    """한 행 전체가 한 칸으로 합쳐진 표(열이 3개 이상)는 uncertain에 남긴다. 합계 줄처럼 선으로 나뉜 칸을 합쳐 읽은 오류 단서다. 내용은 고치지 않는다."""
+    k = 0
+    for blk in obj.get("stem") or []:
+        if blk.get("type") != "table":
+            continue
+        k += 1
+        ncols = max((len(r) for r in blk.get("rows") or []), default=0)
+        for r, c, rs, cs in blk.get("merges") or []:
+            if rs == 1 and cs == ncols and ncols >= 3:
+                obj.setdefault("uncertain", []).append(
+                    {"where": f"표 {k}의 {r + 1}행",
+                     "reason": "행 전체가 한 칸으로 합쳐졌습니다. 칸 선이 있다면 따로 나뉜 칸인지 확인하세요"})
+
+
+_DANGLING = re.compile(r"^\s*[과와]\s*같(?:이|은|다|고)")
+
+
+def _check_dangling(obj):
+    """문단이 '과/와 같이'로 시작하면 앞의 말(예: [그림 1])이 빠진 것으로 보고 uncertain에 남긴다. 내용은 고치지 않는다."""
+    paras = [b for b in obj.get("stem") or [] if b.get("type") == "paragraph"]
+    for b in obj.get("stem") or []:
+        if b.get("type") == "box":
+            paras += b.get("paragraphs") or []
+    if any(_DANGLING.match(_plain(p.get("inlines") or [])) for p in paras):
+        obj.setdefault("uncertain", []).append(
+            {"where": "본문", "reason": "'과/와 같이'로 시작하는 문단이 있습니다. 앞의 [그림 N] 같은 말이 빠졌는지 확인하세요"})
 
 
 def normalize_read(obj):
@@ -182,8 +281,13 @@ def normalize_read(obj):
         n += _fix_escapes(inlines_of(cont, key))
         cont[key], ch = _fix_inlines(inlines_of(cont, key))
         n += ch
+    n += _merge_bracket_boxes(obj.get("stem") or [])
+    n += _fix_subnumbers(obj.get("stem") or [])
     n += _merge_paragraphs(obj.get("stem") or [])
     for blk in obj.get("stem") or []:
         if blk.get("type") == "box":
             n += _merge_paragraphs(blk["paragraphs"])
-    return n
+    _check_subpoints(obj)
+    _check_dangling(obj)
+    _check_table_merges(obj)
+    return n

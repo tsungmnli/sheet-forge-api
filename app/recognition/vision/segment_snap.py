@@ -76,7 +76,7 @@ def snap_segments(gray, drafts: list, *, tol: float = TOL, top_pad: float = TOP_
     if mask is None:
         return list(drafts)
     H, W = mask.shape
-    items = [{"number": d.number, "box": tuple(d.bbox), "choices": d.choices_bbox, "figure": d.figure_bbox}
+    items = [{"number": d.number, "kind": d.kind, "box": tuple(d.bbox), "choices": d.choices_bbox, "figure": d.figure_bbox}
              for d in drafts]
     for it in items:
         x0, y0, x1, y1 = it["box"]
@@ -103,4 +103,4 @@ def snap_segments(gray, drafts: list, *, tol: float = TOL, top_pad: float = TOP_
         return None if b is None else tuple(round(v, 4) for v in b)
 
     return [SegmentDraft(bbox=r(it["box"]), number=it["number"], choices_bbox=r(it["choices"]),
-                         figure_bbox=r(it["figure"])) for it in items]
+                         figure_bbox=r(it["figure"]), kind=it.get("kind")) for it in items]

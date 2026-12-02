@@ -10,6 +10,7 @@ import io
 import logging
 from datetime import datetime, timezone
 
+import cv2
 import numpy as np
 from PIL import Image
 from sqlalchemy import select
@@ -104,27 +105,58 @@ WHITE_MIN_SHARE = 0.05  # 배경으로 볼 밝기는 그림 면적의 이 비율
 WHITE_MARGIN = 3      # 배경 밝기보다 이만큼 어두운 값부터 순백으로 만든다(남은 잡티 제거)
 
 
+FLAT_MIN_BG = 225     # 추정한 배경이 이보다 어두운 곳은 색칠일 수 있어 손대지 않는다
+FLAT_MIN_SHARE = 0.01  # 배경이 252 미만으로 어두워진 면적이 이 비율 이상일 때만 편다
+
+
+def _flatten_uneven(rgb: np.ndarray) -> tuple[np.ndarray, bool]:
+    """서서히 어두워지는 배경(비네팅·그림자)을 순백으로 편다. 큰 창의 최댓값으로 가는 선·글자를 지운 배경 추정치를 만들고,
+    추정 배경이 FLAT_MIN_BG 이상인 곳만 (255 / 추정 배경)배로 키운다. 선은 주변 배경 대비를 유지한다. 바뀌었는지도 돌려준다."""
+    h, w = rgb.shape[:2]
+    lum = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    k = max(15, min(h, w) // 20) | 1
+    bg = cv2.dilate(lum, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)))
+    bg = cv2.GaussianBlur(bg.astype(np.float32), (0, 0), k)
+    uneven = (bg >= FLAT_MIN_BG) & (bg < 250)
+    if uneven.mean() < FLAT_MIN_SHARE:
+        return rgb, False
+    scale = np.where(bg >= FLAT_MIN_BG, 255.0 / np.maximum(bg, 1.0), 1.0).astype(np.float32)
+    out = np.minimum(255.0, rgb.astype(np.float32) * scale[..., None])
+    out[out >= 250] = 255   # 남은 잡티는 순백으로
+    return np.rint(out).astype(np.uint8), True
+
+
+def _png(arr: np.ndarray) -> tuple[bytes, str]:
+    img = Image.fromarray(arr, "RGB")
+    if np.array_equal(arr[..., 0], arr[..., 1]) and np.array_equal(arr[..., 1], arr[..., 2]):
+        img = img.convert("L")
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue(), "image/png"
+
+
 def _whiten(data: bytes, mime: str) -> tuple[bytes, str]:
     """결과 그림의 배경을 순백(255)으로 맞춘다. 가장 밝은 큰 덩어리를 배경으로 보고 채널별로 늘려, 선·글자(어두운 값)는 그대로 둔다.
     연회색 칠·격자는 배경보다 어두워 남는다. 바꿀 게 없거나 읽지 못하면 원본을 그대로 돌려준다(이미 과금된 결과라 실패시키지 않는다).
-    바뀌면 PNG로 다시 저장한다(JPEG 재압축을 피한다)."""
+    먼저 _flatten_uneven으로 가장자리가 어두워지는 배경을 편 뒤 같은 방식으로 맞춘다. 바뀌면 PNG로 다시 저장한다(JPEG 재압축을 피한다)."""
     try:
         with Image.open(io.BytesIO(data)) as im:
             if im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info:
                 return data, mime
             rgb = np.asarray(im.convert("RGB"), dtype=np.uint8)
+        rgb, flattened = _flatten_uneven(rgb)
         lum = ((rgb[..., 0].astype(np.uint32) * 299 + rgb[..., 1].astype(np.uint32) * 587
                 + rgb[..., 2].astype(np.uint32) * 114) // 1000).astype(np.intp)
         hist = np.bincount(lum.ravel(), minlength=256)
         smooth = np.convolve(hist, np.ones(5), "same")
         cand = np.flatnonzero(smooth[WHITE_MIN_BG:] >= WHITE_MIN_SHARE * lum.size) + WHITE_MIN_BG
         if cand.size == 0:
-            return data, mime
+            return _png(rgb) if flattened else (data, mime)
         top = int(cand.max())
         while top > WHITE_MIN_BG and smooth[top - 1] > smooth[top]:   # 가장 밝은 덩어리의 꼭대기로
             top -= 1
         if top >= WHITE_SKIP_AT:
-            return data, mime
+            return _png(rgb) if flattened else (data, mime)
         near = np.abs(lum - top) <= 3
         out = np.empty_like(rgb)
         for c in range(3):
@@ -133,13 +165,8 @@ def _whiten(data: bytes, mime: str) -> tuple[bytes, str]:
                 return data, mime
             lut = np.minimum(255, np.rint(np.arange(256) * 255 / white)).astype(np.uint8)
             out[..., c] = lut[rgb[..., c]]
-        img = Image.fromarray(out, "RGB")
-        if np.array_equal(out[..., 0], out[..., 1]) and np.array_equal(out[..., 1], out[..., 2]):
-            img = img.convert("L")
-        buf = io.BytesIO()
-        img.save(buf, "PNG")
-        log.info("그림 배경 보정 bg=%s", top)
-        return buf.getvalue(), "image/png"
+        log.info("그림 배경 보정 bg=%s flat=%s", top, flattened)
+        return _png(out)
     except Exception as exc:  # noqa: BLE001 — 보정은 덤이다. 실패해도 AI가 준 그림을 그대로 쓴다
         log.warning("그림 배경 보정 실패 err=%s", type(exc).__name__)
         return data, mime

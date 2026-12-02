@@ -1,12 +1,15 @@
-"""stem 블록 종류별 모양과 순회 (DB 없음). 문단(paragraph)·상자(box)·표(table).
+"""stem 블록 종류별 모양과 순회 (DB 없음). 문단(paragraph)·소문항(sub)·상자(box)·표(table).
 
 저장 모양:
   {"type":"paragraph", "inlines":[...]}
+  {"type":"sub",       "inlines":[...]}   # 소문항 머리(1-1. (2) …). 문단과 모양이 같고, 내보낼 때 위에 간격이 붙는다
   {"type":"box",   "title":"<보기>" | "", "paragraphs":[{"inlines":[...]}, ...]}   # title이 ""이면 제목 없는 상자(조건 상자)
-  {"type":"table", "rows":[[[inline, ...], ...], ...]}        # 셀 = 조각 목록(선택지 한 개와 같은 모양), 모든 행의 칸 수가 같다
+  {"type":"table", "rows":[[[inline, ...], ...], ...], "caption":[inline, ...], "shade":{"rows":[행, ...],"cols":[열, ...]}, "merges":[[행,열,세로,가로], ...]}   # 셀 = 조각 목록(선택지 한 개와 같은 모양), 모든 행의 칸 수가 같다. merges는 선택(칸 합치기, 0부터)
 조각 위치(path)는 웹이 그 자리로 이동하는 데 쓴다:
   stem/{b}/inlines/{i}  ·  stem/{b}/paragraphs/{p}/inlines/{i}  ·  stem/{b}/rows/{r}/{c}/{i}
 """
+
+from ..table_merges import clean_merges, clean_shade
 
 MAX_BOX_LINES = 30
 MAX_TITLE = 20
@@ -28,6 +31,8 @@ def block_groups(block: dict):
         for p in block.get("paragraphs") or []:
             yield inline_list(p)
     elif t == "table":
+        if block.get("caption"):
+            yield inline_list(block.get("caption"))
         for row in block.get("rows") or []:
             for cell in row or []:
                 yield inline_list(cell)
@@ -52,6 +57,8 @@ def iter_stem_inlines(content: dict):
                 for ii, inl in enumerate(inline_list(p)):
                     yield f"stem/{bi}/paragraphs/{pi}/inlines/{ii}", inl
         elif t == "table":
+            for ii, inl in enumerate(inline_list(block.get("caption"))):
+                yield f"stem/{bi}/caption/{ii}", inl
             for ri, row in enumerate(block.get("rows") or []):
                 for ci, cell in enumerate(row or []):
                     for ii, inl in enumerate(inline_list(cell)):
@@ -91,6 +98,18 @@ def normalize_block(block: dict, bad) -> dict:
         ncols = max((len(r) for r in grid), default=0)
         out = {k: v for k, v in block.items() if k != "inlines"}
         out.update(type="table", rows=[r + [[] for _ in range(ncols - len(r))] for r in grid])
+        out.pop("caption", None)
+        cap = _checked(inline_list(block.get("caption")), block.get("caption"), bad)
+        if cap:
+            out["caption"] = cap   # 표 제목
+        merges, _ = clean_merges(out["rows"], block.get("merges"))
+        out.pop("merges", None)
+        if merges:
+            out["merges"] = merges   # 모양이 틀린 합치기는 저장하지 않는다(글은 그대로 둔다)
+        shade, _ = clean_shade(out["rows"], block.get("shade"))
+        out.pop("shade", None)
+        if shade:
+            out["shade"] = shade
         return out
     return block
 

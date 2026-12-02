@@ -10,11 +10,27 @@ def out(*problems):
     return json.dumps({"problems": list(problems)})
 
 
-def P(number, box, choices=None, figure=None):
-    return {"number": number, "box_2d": box, "choices_box_2d": choices, "figure_box_2d": figure}
+def P(number, box, choices=None, figure=None, kind=None):
+    d = {"number": number, "box_2d": box, "choices_box_2d": choices, "figure_box_2d": figure}
+    if kind is not None:
+        d["kind"] = kind
+    return d
 
 
 class SegmentPostTest(unittest.TestCase):
+    def test_kind_is_kept_apart_from_number(self):
+        a, b, c = segments_from_llm(out(P("1", [100, 50, 300, 480], kind="essay"), P("2", [350, 50, 500, 480], kind="normal"),
+                                        P("3", [550, 50, 700, 480], kind="논술형")))
+        self.assertEqual([(s.number, s.kind) for s in (a, b, c)], [("1", "essay"), ("2", "normal"), ("3", None)])
+
+    def test_missing_kind_is_none(self):
+        (s,) = segments_from_llm(out(P("1", [100, 50, 300, 480])))
+        self.assertIsNone(s.kind)
+
+    def test_merged_boxes_keep_kind(self):
+        (s,) = segments_from_llm(out(P("1", [100, 50, 300, 480], kind="essay"), P("1", [120, 60, 310, 470])))
+        self.assertEqual(s.kind, "essay")
+
     def test_converts_coordinates_and_keeps_sub_boxes(self):
         (s,) = segments_from_llm(out(P("12", [100, 50, 300, 480], [250, 60, 300, 470])))
         self.assertIsInstance(s, SegmentDraft)

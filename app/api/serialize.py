@@ -58,6 +58,6 @@ def page_detail(page, picked, segments) -> dict:
     d.update({"image": {"original_url": image_url(page.original_ref), "corrected_url": image_url(page.corrected_ref),
                         "width": page.width, "height": page.height},
               "correction": page.correction,
-              "segments": [{"id": s.id, "bbox": list(s.bbox), "number": s.number, "marked": s.marked} for s in segments],
+              "segments": [{"id": s.id, "bbox": list(s.bbox), "number": s.number, "kind": s.kind, "marked": s.marked} for s in segments],
               "poll_after_ms": POLL_MS if is_active(page.processing) else None})
     return d

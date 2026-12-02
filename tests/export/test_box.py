@@ -112,14 +112,14 @@ class SampleGeometry(unittest.TestCase):
         for font in (1000, 1150, 1300, 1600):
             w, _ = bg.title_size(t, font)
             inner = w - 2 * bg.TEXT_MARGIN
-            self.assertGreaterEqual(inner / font, bg.text_em(t) + 0.25, font)
+            self.assertGreaterEqual(inner / font, bg.title_em(t) + 0.25, font)
 
     def test_reproduces_sample_numbers(self):
         # 샘플: 2단 한 단 폭 25795, 글자 1000, 줄 간격 160%, 수식 든 줄 4개
         g = bg.plan_box(25795, "<보기>", [(1, True)] * 4, 1000, 160)
         self.assertEqual(g.width, 25585)
-        self.assertEqual((g.title_w, g.title_h), (5124, 1865))
-        self.assertEqual(g.title_x, 10230)          # 가로 가운데
+        self.assertEqual((g.title_w, g.title_h), (6024, 1865))   # 샘플 5124 + < > 폭 보정 0.9em
+        self.assertEqual(g.title_x, 9780)           # 가로 가운데 (25585 - 6024) // 2
         self.assertEqual(g.body_y, 932)             # 제목 높이의 절반 = 세로 가운데가 윗선
         self.assertAlmostEqual(g.body_h, 8504, delta=100)   # 샘플은 사람이 정한 값이라 근사
 

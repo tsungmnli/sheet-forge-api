@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from .builders import (Equation, ParagraphSpec, Picture, TitlePart, blank_paragraph, build_problem_paragraphs,
-                       clean_text, title_box_spec)
+                       clean_text, is_essay, title_box_spec)
 from .errors import EmptyExportError, MissingNumberError, UnconfirmedProblemError
 from .header_patch import patch_header
 from .layout import LayoutContext, plan_layout
@@ -63,12 +63,22 @@ def _source_number(problem: dict) -> str:
     return "".join(ch for ch in str(problem.get("source_number") or "") if ch.isprintable()).strip()
 
 
+def _source_text(problem: dict) -> str:
+    """내보낼 원래 번호. 논술형이면 [논술형 N]으로 조립한다(번호는 숫자만 저장되어 있다). 이미 "논술형"이 들어 있으면 그대로 둔다."""
+    n = _source_number(problem)
+    if n and "논술형" not in n and is_essay(problem):
+        return f"[논술형 {n}]"
+    return n
+
+
 def _para_id(reg: StyleRegistry, layout: LayoutContext, s: ParagraphSpec) -> int:
+    gap = round(layout.font_hwp * s.gap_em) if s.gap_em else 0   # 소문항 안 표·상자·이어지는 글 위 간격
     if s.role == "table":  # 표: 칸 안 문단은 가운데 정렬, 표를 담는 문단도 가운데 정렬
         b = s.parts[0]
         b.cell_pr = reg.para(ParaKey("CENTER", False, False))
         b.border_id = reg.table_border()
-        return reg.para(ParaKey("CENTER", s.keep_with_next, s.keep_lines))
+        b.shade_id = reg.table_shade_border() if b.shaded else 0
+        return reg.para(ParaKey("CENTER", s.keep_with_next, s.keep_lines, 0, 0, gap))
     if s.role == "title_box":  # 제목 표: 안쪽 글은 가운데 정렬, 표를 담는 문단은 왼쪽 정렬
         tp = s.parts[0]
         tp.para_pr = reg.para(ParaKey("CENTER", False, False))
@@ -80,11 +90,11 @@ def _para_id(reg: StyleRegistry, layout: LayoutContext, s: ParagraphSpec) -> int
         b = s.parts[0]
         b.body_pr = reg.para(ParaKey("LEFT", False, False))
         b.title_pr = reg.para(ParaKey("CENTER", False, False)) if b.title else 0
-        return reg.para(ParaKey("LEFT", s.keep_with_next, s.keep_lines))
+        return reg.para(ParaKey("LEFT", s.keep_with_next, s.keep_lines, 0, 0, gap))
     if s.role == "choice":  # 선택지 행: 왼쪽 정렬 + 열 균등 탭 정지 [설계 7장]
         tab = reg.tab(layout.col_w, s.tab_cols) if s.tab_cols > 1 else 0
         return reg.para(ParaKey("LEFT", s.keep_with_next, s.keep_lines, tab))
-    return reg.para(ParaKey(layout.align, s.keep_with_next, s.keep_lines))
+    return reg.para(ParaKey(layout.align, s.keep_with_next, s.keep_lines, 0, 0, gap))
 
 
 def export_hwpx(req: ExportRequest) -> ExportResult:
@@ -119,10 +129,11 @@ def export_hwpx(req: ExportRequest) -> ExportResult:
     src_mode = preset.source.mode
     prev_exam = object()  # 시험지마다: 바로 앞 문항과 시험지가 달라지는 곳에 출처 줄을 둔다
     for prob in chosen:
-        number = (_source_number(prob) if by_source
+        number = (_source_text(prob) if by_source
                   else preset.numbering.format.format(n=preset.numbering.start + emitted))
         ps = build_problem_paragraphs(prob, number, report, layout, preset.choices.safety_ratio,
-                                      req.images, preset.figures.default_width_mm)
+                                      req.images, preset.figures.default_width_mm,
+                                      sub_blank_lines=preset.spacing.blank_lines)   # 소문항 앞 빈 줄 = 문항
         if ps is None:
             continue
         emitted += 1
@@ -164,7 +175,7 @@ def export_hwpx(req: ExportRequest) -> ExportResult:
     pics = [p for s in specs for p in s.parts if isinstance(p, Picture)]
     for k, p in enumerate(pics, start=1):  # 문서 순서대로 image1, image2 …
         p.bin_id = k
-    n_text = sum(1 for s in specs if s.role == "body")
+    n_text = sum(1 for s in specs if s.role in ("body", "sub"))
     n_eq = sum(1 for s in specs for p in s.parts if isinstance(p, Equation))
     n_wrapped = sum(1 for s in specs for p in s.parts if isinstance(p, Equation) and p.wrapped)
     if preset.equation.size_mode != "auto":
