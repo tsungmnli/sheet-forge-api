@@ -167,7 +167,7 @@ class FallbackAndNotes(unittest.TestCase):
         self.assertEqual(validate_package(r.hwpx_bytes), [])
 
     def test_unverified_vocabulary_is_gated(self):
-        r = run([prob([M(r"a\approx b")])])
+        r = run([prob([M(r"a * b")])])
         self.assertIn("UNSUPPORTED_MATH", r.report.codes())
         self.assertEqual(len(equations(r)), 0)
 

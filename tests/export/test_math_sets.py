@@ -21,6 +21,9 @@ def _s(latex):
     (r"A \not\subseteq B", "NSUBSETEQ"),
     (r"A \nsubseteq B", "NSUBSETEQ"),
     ("A ⊈ B", "NSUBSETEQ"),
+    (r"A \not\supseteq B", "NSUPSETEQ"),
+    (r"A \nsupseteq B", "NSUPSETEQ"),
+    ("A ⊉ B", "NSUPSETEQ"),
     (r"a \not\ni A", "NOTNI"),
     ("a ∌ A", "NOTNI"),
     (r"a \not\in A", "notin"),
@@ -38,10 +41,15 @@ def test_set_difference_is_minus(latex):
     assert "-" in _s(latex)
 
 
-@pytest.mark.parametrize("latex", [r"A \nsupseteq B", "A ⊉ B", "A ⊋ B", r"A \supsetneq B", r"A \not\supseteq B", r"A \not\foo B", r"A \not"])
+@pytest.mark.parametrize("latex", ["A ⊋ B", r"A \supsetneq B", r"A \not\foo B", r"A \not"])
 def test_unverified_negations_stay_blocked(latex):
     assert not convert(latex).ok
 
 
 def test_not_equal_via_not():
     assert "!=" in _s(r"a \not= b")
+
+
+def test_cdots_is_verified_and_uppercase():
+    s = _s(r"f(1)+f(2)+f(3)+\cdots+f(m)=k")
+    assert "CDOTS" in s and "cdots" not in s

@@ -151,8 +151,20 @@ class Cases:
 
 
 @dataclass
+class Matrix:
+    kind: str               # matrix | pmatrix | bmatrix | dmatrix
+    rows: list              # rows → cells → nodes
+
+
+@dataclass
+class Binom:
+    top: list
+    bottom: list
+
+
+@dataclass
 class Deco:
-    kind: str               # bar | arch | vec | dyad | dot
+    kind: str               # bar | arch | vec | dyad | dot | under | hat | bold
     body: list
 
 
@@ -168,7 +180,7 @@ class Ctx:
 
 
 # 여는 기호 이름 → 닫는 기호 이름(Sym.name 기준. `\{`·`\}`의 name은 "{"·"}")
-_OPEN = {"(": ")", "[": "]", "{": "}"}
+_OPEN = {"(": ")", "[": "]", "{": "}", **vocab.FLOOR_CEIL}
 
 
 class Parser:
@@ -200,7 +212,7 @@ class Parser:
                 nodes.append(self.parse_scripts(None))
                 continue
             if tok.kind == "amp" or tok.kind == "dbs":
-                raise MathError("& 또는 \\\\는 cases 안에서만 쓸 수 있음", tok.pos)
+                raise MathError("& 또는 \\\\는 cases·행렬 안에서만 쓸 수 있음", tok.pos)
             atom = self.parse_atom()
             if atom is None:
                 continue
@@ -298,6 +310,8 @@ class Parser:
             return None
         if name == "frac":
             return Frac(self.parse_arg(), self.parse_arg())
+        if name == "binom":
+            return Binom(self.parse_arg(), self.parse_arg())
         if name == "sqrt":
             index = None
             if self.peek().kind == "sym" and self.peek().val == "[":
@@ -349,7 +363,8 @@ class Parser:
             script, status = vocab.SYMBOLS[name]
             if status == vocab.DOCUMENTED:
                 self.ctx.documented.append((name, pos))
-            role = "open" if name == "{" else "close" if name == "}" else ""
+            role = ("open" if name == "{" or name in vocab.FLOOR_CEIL
+                    else "close" if name == "}" or name in vocab.FLOOR_CEIL.values() else "")
             return Sym(script, name, role, pos)
         if name in ("%",):
             return Sym("%", "%", pos=pos)
@@ -421,7 +436,7 @@ class Parser:
         close_s = _delim_script(c, pos, "close")
         return Delim(open_s, close_s, Parser(body_toks, self.ctx).parse_seq(in_set=open_s == "lbrace"), explicit=True)
 
-    # -- \begin{cases} … \end{cases}
+    # -- \begin{cases|matrix…} … \end{…}
     def environment(self, pos):
         if not (self.peek().kind == "lbrace"):
             raise MathError("\\begin 뒤에 환경 이름이 없음", pos)
@@ -431,13 +446,13 @@ class Parser:
             name += self.next().val
         if self.next().kind != "rbrace":
             raise MathError("환경 이름이 잘못됨", pos)
-        if name != "cases":
-            raise MathError(f"지원하지 않는 환경 {name} (행렬은 후속)", pos)
+        if name != "cases" and name not in vocab.MATRIX_ENVS:
+            raise MathError(f"지원하지 않는 환경 {name}", pos)
         body, depth = [], 1
         while True:
             t = self.next()
             if t.kind == "end":
-                raise MathError("\\end{cases}가 없음", pos)
+                raise MathError(f"\\end{{{name}}}가 없음", pos)
             if t.kind == "cmd" and t.val == "begin":
                 depth += 1
             if t.kind == "cmd" and t.val == "end":
@@ -449,9 +464,15 @@ class Parser:
             tk = self.next()
             if tk.kind == "rbrace":
                 break
-        rows, row, cell = [], [], []
+        rows, row, cell, nest = [], [], [], 0
         for t in body:
-            if t.kind == "dbs":
+            if t.kind == "lbrace" or (t.kind == "cmd" and t.val == "begin"):
+                nest += 1
+            elif t.kind == "rbrace" or (t.kind == "cmd" and t.val == "end"):
+                nest -= 1
+            if nest:                      # 안쪽 {…}·환경의 &와 \\는 안쪽 것이다
+                cell.append(t)
+            elif t.kind == "dbs":
                 row.append(cell); rows.append(row); row, cell = [], []
             elif t.kind == "amp":
                 row.append(cell); cell = []
@@ -460,6 +481,8 @@ class Parser:
         if cell or row:
             row.append(cell); rows.append(row)
         rows = [[Parser(c, self.ctx).parse_seq() for c in r] for r in rows if any(r)]
+        if name in vocab.MATRIX_ENVS:
+            return Matrix(vocab.MATRIX_ENVS[name], rows)
         if any(len(r) > 1 for r in rows):
             self.ctx.warnings.append("CASES_AMP_AS_SPACE: cases의 &는 공백(~~)으로 방출함 [제안]")
         return Cases(rows)
@@ -486,6 +509,8 @@ def _tokens_text(toks):
 
 def _delim_script(tok, pos, role):
     v = tok.val
+    if tok.kind == "cmd" and (v in vocab.FLOOR_CEIL or v in vocab.FLOOR_CEIL.values()):
+        return vocab.SYMBOLS[v][0]
     if tok.kind == "sym" and v in "([":
         return v
     if tok.kind == "sym" and v in ")]":
@@ -514,7 +539,7 @@ def _operand_like(n):
     """앞에 이게 있으면 | 는 절댓값의 여는 선이 아니라 집합 조건 구분선이다."""
     if isinstance(n, Sym):
         return n.role == "close" or n.name in ("infty", "emptyset", "prime", "°")
-    return isinstance(n, (Num, Var, Rm, TextN, Script, Group, Delim, Frac, Sqrt, Deco))
+    return isinstance(n, (Num, Var, Rm, TextN, Script, Group, Delim, Frac, Sqrt, Deco, Matrix, Binom))
 
 
 def _is_set_separator(out, stack):
@@ -550,7 +575,7 @@ def pair_delims(nodes, in_set=False):
             idx, o = stack[-1]
             if o.role == "open" and _OPEN.get(o.name) == cl.name:
                 stack.pop()
-                d = Delim(o.script, cl.script, out[idx + 1:])
+                d = Delim(o.script, cl.script, out[idx + 1:], explicit=o.name in vocab.FLOOR_CEIL)
                 out[idx:] = [Script(d, n.sub, n.sup) if isinstance(n, Script) else d]
                 continue
         out.append(n)
@@ -566,7 +591,7 @@ def parse(latex: str, ctx: Ctx):
 
 # ---------------------------------------------------------------- 로마체(rm)·이탤릭체(it) 기준
 # 기준(1단계):
-#  1) 영문 대문자 변수(점·도형 이름: A, B, ABC)는 rm. 단, 함수·첨자 기반(F(x), A^c, C_r)은 it로 둔다.
+#  1) 영문 대문자 변수(점·도형 이름: A, B, ABC)와 그리스 대문자는 rm. 단, 함수·첨자 기반(F(x), A^c, C_r)은 it로 둔다.
 #  2) 숫자 바로 뒤에 오는 단위(cm, km, kg, m^2 …)는 rm.
 #  3) 도형 기호(각·삼각형·합동·닮음…)가 대문자 사이에 끼면 한 번의 rm으로 이어서 묶는다.
 #  4) 그 밖의 소문자 변수(x, y, n …)는 it. rm 뒤에는 it로 되돌린다(emit이 처리).
@@ -574,7 +599,13 @@ _GEO_CONNECT = frozenset({"angle", "triangle", "equiv", "cong", "sim", "parallel
 UNITS = frozenset({"mm", "cm", "m", "km", "mg", "g", "kg", "ml", "l", "s"})
 
 
+def _is_greek_upper(n):
+    return isinstance(n, Sym) and n.name in vocab.GREEK_UPPER
+
+
 def _is_upper(n):
+    if _is_greek_upper(n):
+        return True
     return isinstance(n, Var) and n.c.isascii() and n.c.isupper()
 
 
@@ -590,7 +621,7 @@ def _is_func_like(nodes, i):
 
 
 def _eligible(nodes, i):
-    return _is_upper(nodes[i]) and not _is_func_like(nodes, i)
+    return _is_greek_upper(nodes[i]) or (_is_upper(nodes[i]) and not _is_func_like(nodes, i))
 
 
 def _is_prime(n):
@@ -686,6 +717,10 @@ def _descend(n):
         return Delim(n.open, n.close, romanize(n.body), n.explicit)
     if isinstance(n, Deco):
         return Deco(n.kind, romanize(n.body))
+    if isinstance(n, Matrix):
+        return Matrix(n.kind, [[romanize(c) for c in r] for r in n.rows])
+    if isinstance(n, Binom):
+        return Binom(romanize(n.top), romanize(n.bottom))
     if isinstance(n, Cases):
         return Cases([[romanize(c) for c in r] for r in n.rows])
     return n

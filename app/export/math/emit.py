@@ -8,8 +8,8 @@
 - 높이가 있는 내용(분수·루트·cases·∑∫)을 감싼 괄호·절댓값, 명시적 \\left…\\right는 LEFT/RIGHT.
 """
 from . import vocab
-from .parser import (Cases, Deco, Delim, Frac, Func, Group, MathError, Num, Rm, Script, Space,
-                     Sqrt, Sym, TextN, Var)
+from .parser import (Binom, Cases, Deco, Delim, Frac, Func, Group, MathError, Matrix, Num, Rm, Script,
+                     Space, Sqrt, Sym, TextN, Var)
 
 THIN = "`"
 _BIG = {"sum", "int", "prod"}          # 아래·위 첨자가 위아래로 놓이는 큰 연산자
@@ -22,7 +22,7 @@ def _tall_seq(nodes):
 
 
 def _tall_node(n):
-    if isinstance(n, (Frac, Sqrt, Cases)):
+    if isinstance(n, (Frac, Sqrt, Cases, Matrix, Binom)):
         return True
     if isinstance(n, Sym):
         return n.name in _BIG
@@ -44,6 +44,12 @@ def _base_of(n):
     return n.base if isinstance(n, Script) else n
 
 
+def _is_spaced(n):
+    b = _base_of(n)
+    return (isinstance(b, Sym) and b.name in vocab.SPACED_SYMS) or \
+           (isinstance(b, Func) and b.name in vocab.SPACED_FUNCS)
+
+
 def _no_thin_after(nxt):
     """함수명 바로 뒤에 올 때 얇은 공백이 필요 없는 노드."""
     b = _base_of(nxt)
@@ -60,10 +66,16 @@ def emit_seq(nodes, top=False):
             s = "rm " + emit_seq(n.body)
         else:
             s = emit_node(n)
+        spaced = _is_spaced(n)
+        if spaced and parts and parts[-1] != THIN and not (i and isinstance(nodes[i - 1], Space)):
+            parts.append(THIN)
         if s:
             parts.append(s)
         b = _base_of(n)
-        if isinstance(b, Func) and b.name not in vocab.NO_THIN_SPACE:
+        if spaced:
+            if i + 1 < len(nodes) and not isinstance(nodes[i + 1], Space):
+                parts.append(THIN)
+        elif isinstance(b, Func) and b.name not in vocab.NO_THIN_SPACE:
             nxt = nodes[i + 1] if i + 1 < len(nodes) else None
             if nxt is not None and not _no_thin_after(nxt):
                 parts.append(THIN)
@@ -114,11 +126,15 @@ def emit_node(n):
         return f'"{n.s}"'
     if isinstance(n, Rm):
         return "rm " + emit_seq(n.body) + " it"                # rm 구간은 항상 it으로 닫음(6.7)
+    if isinstance(n, Matrix):
+        return n.kind + "{" + " # ".join(" & ".join(emit_seq(c) for c in r) for r in n.rows) + "}"
+    if isinstance(n, Binom):
+        return "binom {" + emit_seq(n.top) + "} {" + emit_seq(n.bottom) + "}"
     if isinstance(n, Cases):
         rows = [" ~~ ".join(emit_seq(c) for c in r) for r in n.rows]
         return "cases{" + " # ".join(rows) + "}"
     if isinstance(n, Deco):
-        return n.kind + " {" + emit_seq(n.body, top=True) + "}"          # bar | arch | vec | dyad | dot
+        return n.kind + " {" + emit_seq(n.body, top=True) + "}"          # bar | arch | vec | dyad | dot | under | hat | bold
     raise MathError(f"방출할 수 없는 노드 {type(n).__name__}")
 
 
@@ -136,9 +152,13 @@ SYM_W = {"LEQ": 1.62, "GEQ": 1.62, "!=": 1.48, "PLUSMINUS": 1.12, "times": 1.12,
          "therefore": 1.05, "EMPTYSET": 1.05, "angle": 1.85, "TRIANGLE": 1.85, "CIRC": 1.17,
          "lbrace": 0.54, "rbrace": 0.54, "int": 1.47,
          "SUPSET": 2.08, "SUBSETEQ": 2.08, "SUPSETEQ": 2.08, "NSUBSET": 2.08, "NSUPSET": 2.08, "NSUBSETEQ": 2.08,
-         "NOTNI": 1.79, "⊊": 2.08, "vert": 0.9}
+         "NOTNI": 1.79, "⊊": 2.08, "vert": 0.9,
+         "≦": 1.62, "≧": 1.62, "≨": 1.62, "≩": 1.62, "MINUSPLUS": 1.12, "BIGCIRC": 1.17,
+         "LARROW": 1.84, "lrarrow": 1.53, "RARROW": 1.84, "LRARROW": 1.84, "NABLA": 0.8, "PARTIAL": 0.58, "VDOTS": 0.5, "DDOTS": 1.0,
+         "⌊": 0.5, "⌋": 0.5, "⌈": 0.5, "⌉": 0.5,
+         **{g.upper(): 0.7 for g in vocab.GREEK_UPPER}}
 # 함수명 폭(뒤따르는 얇은 공백 포함). 없는 함수는 func_char × 글자 수.
-FUNC_W = {"sin": 1.45, "cos": 1.45, "tan": 1.5, "log": 1.46, "ln": 1.02, "lim": 1.5, "min": 1.8}
+FUNC_W = {"sin": 1.45, "cos": 1.45, "tan": 1.5, "log": 1.46, "ln": 1.02, "lim": 1.5, "min": 1.8, "mod": 1.84}
 _SPACE_W = {"`": W["thin"], "~": 0.5, "~~": 1.0, "~~~~": 2.0}
 _STACKED = {"sum", "prod"}                     # 첨자가 위아래로 놓이는 큰 연산자(∫은 옆에 붙는다)
 _SIGN_PREV = {"=", "<", ">", "+", "-", "->"}    # 이 뒤의 +/-는 부호(좁게 표시)
@@ -222,7 +242,7 @@ def w_node(n, unary=False):
     if isinstance(n, Rm):
         return w_seq(n.body) + W["rm_pad"]
     if isinstance(n, Deco):
-        return w_seq(n.body) + (0 if n.kind == "dot" else W["deco_pad"])
+        return w_seq(n.body) + (0 if n.kind in ("dot", "bold") else W["deco_pad"])
     if isinstance(n, Delim):
         if n.open == "|":
             side = W["bar"]
@@ -231,6 +251,12 @@ def w_node(n, unary=False):
         return w_seq(n.body) + 2 * side
     if isinstance(n, TextN):
         return sum(W["text_ascii"] if c.isascii() else W["text_kor"] for c in n.s)
+    if isinstance(n, Matrix):
+        cols = max((len(r) for r in n.rows), default=0)
+        body = sum(max((w_seq(r[k]) for r in n.rows if k < len(r)), default=0.0) for k in range(cols))
+        return body + W["cell_gap"] * max(cols - 1, 0) + (0 if n.kind == "matrix" else 2 * W["paren_tall"])
+    if isinstance(n, Binom):
+        return max(w_seq(n.top), w_seq(n.bottom)) + 2 * W["paren_tall"]
     if isinstance(n, Cases):
         rows = [sum(w_seq(c) for c in r) + W["cell_gap"] * max(len(r) - 1, 0) for r in n.rows]
         return W["cases_pad"] + (max(rows) if rows else 0.0)

@@ -174,7 +174,7 @@ class ValidateDetects(unittest.TestCase):
 # ---------------------------------------------------------------- 속성 테스트 (hypothesis 없이 시드 고정 난수)
 TEXTS = ["값은?", "A&B<C>D", "가나다라마바사 " * 6, "a\tb\nc\x01d", "x", "", "①②③ 보기", "한 줄"]
 MATHS = ["f(x)=5x-1", r"\frac{3x+1}{x+1}", r"\sqrt{2x+a}", "x^2+y^2+6x-20y+1=0", r"\sum_{k=1}^{n}k^2",
-         r"a\approx b", r"\text{속력}=\frac{\text{거리}}{\text{시간}}", "a_1+a_2+a_3+a_4+a_5+a_6+a_7+a_8+a_9"]
+         r"a * b", r"\text{속력}=\frac{\text{거리}}{\text{시간}}", "a_1+a_2+a_3+a_4+a_5+a_6+a_7+a_8+a_9"]
 
 
 def rand_inlines(rnd, allow_math=True):

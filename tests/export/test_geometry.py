@@ -61,9 +61,8 @@ class Geometry(unittest.TestCase):
         self.assertEqual(script(r"\overset{\frown}{DC}"), "arch {rm D C}")
         self.assertFalse(convert(r"\stackrel{a}{DC}").ok)
 
-    def test_widehat_is_still_blocked(self):
-        # 각 위의 모자와 호가 섞여 쓰이므로, 한글 표기를 확인하기 전에는 풀지 않는다
-        self.assertFalse(convert(r"\widehat{AB}").ok)
+    def test_widehat_is_hat(self):
+        self.assertEqual(script(r"\widehat{ABC}"), "hat {rm A B C}")
 
 
 class StaleFlag(unittest.TestCase):
@@ -74,7 +73,7 @@ class StaleFlag(unittest.TestCase):
         self.assertIn("풀면", hints[0]["message"])
 
     def test_flag_on_a_still_unsupported_formula_keeps_the_original_message(self):
-        hints, _, _ = analyze(doc(M(r"\widehat{AB}", hwp_fix=True)))
+        hints, _, _ = analyze(doc(M(r"\overleftarrow{AB}", hwp_fix=True)))
         self.assertNotIn("풀면", hints[0]["message"])
 
 

@@ -24,7 +24,7 @@ READ_LONG_SIDE = 1000       # 설계 6.1: 크롭을 긴 변 약 1,000px로(작�
 DEFAULT_MAX_OUTPUT = 4096   # 설계는 약 2,000. 추론 설정(B5-3b)이 정해지기 전이라 넉넉히 둔다
 
 # 파서(app/export/math/parser.py)가 다루는 구조 명령. 기호·함수는 vocab.py에서 뽑는다.
-STRUCT = r"\frac{분자}{분모}, \sqrt{}, 위 첨자 ^, 아래 첨자 _, \overline{}, 호 \stackrel{\frown}{AB}, \dot{}(글자 위 점), \left … \right, \begin{cases} … \end{cases}, \text{}, \mathrm{}, 부정 \not\subset \not\supset \not\subseteq \not\ni, 집합 조건 구분선 \mid"
+STRUCT = r"\frac{분자}{분모}, \sqrt{}, 위 첨자 ^, 아래 첨자 _, \overline{}, 호 \stackrel{\frown}{AB}, \dot{}(글자 위 점), \left … \right, \begin{cases} … \end{cases}, 행렬 \begin{matrix|pmatrix|bmatrix|vmatrix} … \end{…}, 조합 \binom{}{}, 밑줄 \underline{}, 위 모자 \widehat{}, 굵은 글씨 \mathbf{}, 바닥·천장 \lfloor \rfloor \lceil \rceil, \text{}, \mathrm{}, 부정 \not\subset \not\supset \not\subseteq \not\supseteq \not\ni, 집합 조건 구분선 \mid"
 
 
 class ReadParseError(ValueError):

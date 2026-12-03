@@ -202,13 +202,13 @@ class Export(unittest.TestCase):
 
     def test_not_implemented_reported(self):
         p = prob(1)
-        p["content"]["stem"][0]["inlines"].append({"t": "math", "latex": r"a\approx b"})  # 렌더링 미확인 어휘 → 폴백
+        p["content"]["stem"][0]["inlines"].append({"t": "math", "latex": r"a * b"})  # 렌더링 미확인 어휘 → 폴백
         p["content"]["choices"] = {"items": [[{"t": "text", "v": "1"}]]}
         p["content"]["stem"][0]["inlines"].append({"t": "image", "ref": "x"})  # 인라인 그림은 후속
         r = run([p])
         self.assertEqual(r.report.codes().count("NOT_IMPLEMENTED"), 1)  # 인라인 그림만(선택지는 M3, 그림 블록은 M4)
         self.assertIn("UNSUPPORTED_MATH", r.report.codes())
-        self.assertIn(r"[수식 오류: a\approx b]", parts(r.hwpx_bytes)[0]["Contents/section0.xml"].decode())
+        self.assertIn(r"[수식 오류: a * b]", parts(r.hwpx_bytes)[0]["Contents/section0.xml"].decode())
 
     def test_many_problems_validate(self):
         r = run([prob(i, paras=3) for i in range(1, 60)], {"columns": {"count": 3}})

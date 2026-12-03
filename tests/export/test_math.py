@@ -67,9 +67,9 @@ def test_colon_ratio_is_supported(latex):
 
 
 def test_documented_vocab_is_gated():
-    r = convert(r"\exists x")
-    assert not r.ok and "exists" in r.error and r.error_pos == 0
-    assert convert(r"\exists x", allow_documented=True).ok
+    r = convert("a * b")
+    assert not r.ok and "*" in r.error and r.error_pos == 2
+    assert convert("a * b", allow_documented=True).ok
 
 
 def test_unknown_command_reports_position():
