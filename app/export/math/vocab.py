@@ -84,7 +84,9 @@ RESERVED_WORDS = (_RESERVED | {v[0].lower() for v in SYMBOLS.values()} | {v[0].l
 UNICODE_CMD = {
     "≤": "le", "≥": "ge", "≠": "ne", "±": "pm", "×": "times", "÷": "div", "·": "cdot", "∞": "infty",
     "∴": "therefore", "∈": "in", "∉": "notin", "⊂": "subset", "⊃": "supset", "⊆": "subseteq", "⊇": "supseteq", "⊊": "subsetneq", "∖": "setminus",
-    "⊄": "nsubset", "⊅": "nsupset", "⊈": "nsubseteq", "∌": "notni", "∪": "cup", "∩": "cap", "∅": "emptyset",
+    "⊄": "nsubset", "⊅": "nsupset", "⊈": "nsubseteq", "∌": "notni",
+    # 한글 명령 이름을 확인하기 전이라 일부러 어휘표에 없는 이름으로 보낸다(없으면 작은 글자로 조용히 통과한다)
+    "⊉": "nsupseteq", "⊋": "supsetneq", "∪": "cup", "∩": "cap", "∅": "emptyset",
     "→": "to", "⌢": "frown", "⌒": "frown", "⇒": "Rightarrow", "⇔": "Leftrightarrow", "∠": "angle", "△": "triangle", "∘": "circ",
     "∀": "forall", "∥": "parallel", "⫽": "parallel", "⊥": "perp", "□": "Box", "θ": "theta", "π": "pi", "α": "alpha", "β": "beta",
 }

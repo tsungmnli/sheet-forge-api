@@ -38,7 +38,7 @@ def test_set_difference_is_minus(latex):
     assert "-" in _s(latex)
 
 
-@pytest.mark.parametrize("latex", [r"A \nsupseteq B", "A ⊉ B", r"A \not\supseteq B", r"A \not\foo B", r"A \not"])
+@pytest.mark.parametrize("latex", [r"A \nsupseteq B", "A ⊉ B", "A ⊋ B", r"A \supsetneq B", r"A \not\supseteq B", r"A \not\foo B", r"A \not"])
 def test_unverified_negations_stay_blocked(latex):
     assert not convert(latex).ok
 
