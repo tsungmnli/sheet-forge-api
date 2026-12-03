@@ -57,9 +57,9 @@ class PromptTest(unittest.TestCase):
 
     def test_vocab_has_verified_only(self):
         v = vocab_text()
-        for ok in ("\\frac", "\\sqrt", "\\le ", "\\ge ", "\\times", "\\triangle", "\\sin", "\\lim", "\\theta"):
+        for ok in ("\\frac", "\\sqrt", "\\le ", "\\ge ", "\\times", "\\triangle", "\\sin", "\\lim", "\\theta", "\\supset", "\\subseteq"):
             self.assertIn(ok, v)
-        for blocked in ("\\exists", "\\supset", "\\gamma", "\\max", "\\arcsin"):   # documented: 변환기가 기본으로 막는다
+        for blocked in ("\\exists", "\\wedge", "\\gamma", "\\max", "\\arcsin"):   # documented: 변환기가 기본으로 막는다
             self.assertNotIn(blocked, v)
 
 

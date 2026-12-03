@@ -7,7 +7,7 @@ from types import SimpleNamespace as NS
 from PIL import Image
 
 from app.recognition.llm.recognizer import ReadEmptyError, RealRecognizer
-from app.recognition.llm.read import ReadParseError
+from app.recognition.llm.read import PROMPT_VERSION as READ_PROMPT, ReadParseError
 from app.recognition.ports import LlmError, LlmLimits, LlmResult
 
 
@@ -121,7 +121,7 @@ class ReadTest(unittest.TestCase):
         self.assertEqual(r.content["choices"], {"items": [[{"t": "math", "latex": "3"}]], "layout": "auto"})
         self.assertEqual(r.content["figures"], [])
         m = r.meta
-        self.assertEqual((m["engine"], m["tier"], m["model"], m["prompt"], m["retried"]), ("llm", "default", "lite", "read_v19", False))
+        self.assertEqual((m["engine"], m["tier"], m["model"], m["prompt"], m["retried"]), ("llm", "default", "lite", READ_PROMPT, False))
         self.assertEqual((m["math_repaired"], m["math_failed"], m["math_warnings"]), (0, [], []))
         self.assertEqual([u["call"] for u in m["usage"]], ["read"])
         self.assertNotIn("값을", json.dumps(m, ensure_ascii=False))
