@@ -3,6 +3,7 @@ import re
 from dataclasses import dataclass, field
 
 from ..math.convert import convert
+from ..math.split import split_hangul
 from .images import load_image
 from .preset import mm_to_hwp
 from .report import ExportReport
@@ -175,7 +176,16 @@ def _paragraph_parts(inlines: list, pid, report: ExportReport, max_em: float, pa
                 report.add("TEXT_FORMAT_IGNORED", "info", "굵게·밑줄 서식을 무시함", pid, where)
             add(clean_text(str(il.get("v", ""))))
         elif t == "math":
-            add(_math_part(il, pid, where, report, max_em))
+            # 최상위 한글은 수식에서 떼어 글자로 낸다(수식 안 한글은 작게 그려진다). 한글에서 고칠 표시(hwp_fix)는 그대로 둔다.
+            pieces = [("math", "")] if il.get("hwp_fix") else split_hangul(str(il.get("latex", "")))
+            if len(pieces) == 1 and pieces[0][0] == "math":
+                add(_math_part(il, pid, where, report, max_em))
+            else:
+                for kind, s in pieces:
+                    if kind == "text":
+                        add(clean_text(s))
+                    else:
+                        add(_math_part({**il, "latex": s, "breaks": None}, pid, where, report, max_em))
         else:
             report.add("NOT_IMPLEMENTED", "warn", f"inline 종류 '{t}'는 아직 지원하지 않아 제외함", pid, where)
     return out

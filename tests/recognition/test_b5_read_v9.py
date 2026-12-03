@@ -1,11 +1,11 @@
-"""B5-5c~: read_v19 프롬프트와 읽기 스키마의 box·table 블록 (LLM 호출 없음)."""
+"""B5-5c~: read_v21 프롬프트와 읽기 스키마의 box·table 블록 (LLM 호출 없음)."""
 from app.recognition.llm.read import PROMPT_PATH, PROMPT_VERSION, load_prompt
 from app.recognition.llm.schemas import READ_SCHEMA
 
 
 def test_prompt_version_and_placeholder():
-    assert PROMPT_VERSION == "read_v19"
-    assert PROMPT_PATH.name == "read_v19.md"
+    assert PROMPT_VERSION == "read_v21"
+    assert PROMPT_PATH.name == "read_v21.md"
     assert PROMPT_PATH.read_text(encoding="utf-8").count("{{VOCAB}}") == 1
     text = load_prompt()
     assert "{{VOCAB}}" not in text and "\r" not in text
@@ -49,3 +49,11 @@ def test_prompt_has_vertical_header_merge_example():
 
 def test_prompt_has_cell_line_break_rule():
     assert "줄바꿈 \\n을 쓴다" in load_prompt()
+
+
+def test_vocab_has_set_symbols_but_not_unrenderable_negations():
+    from app.recognition.llm.read import vocab_text
+    v = vocab_text()
+    for k in (r"\setminus", r"\subsetneq", r"\supseteq", r"\not\subset", r"\mid"):
+        assert k in v
+    assert r"\nsubset" not in v

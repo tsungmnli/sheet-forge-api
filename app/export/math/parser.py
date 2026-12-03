@@ -188,7 +188,7 @@ class Parser:
         return self.t[-1].pos + 1 if self.t else 0
 
     # -- 시퀀스
-    def parse_seq(self, stop=("end",)):
+    def parse_seq(self, stop=("end",), in_set=False):
         nodes = []
         while True:
             tok = self.peek()
@@ -207,7 +207,7 @@ class Parser:
             if self.peek().kind in ("caret", "under"):
                 atom = self.parse_scripts(atom)
             nodes.append(atom)
-        return pair_delims(nodes)
+        return pair_delims(nodes, in_set)
 
     def parse_scripts(self, base):
         sub = sup = None
@@ -328,6 +328,19 @@ class Parser:
             return self.environment(pos)
         if name == "end":
             raise MathError("\\begin 없는 \\end", pos)
+        if name == "mid":      # 집합 조건 구분선 {x | …}: 한글 vert (절댓값 |x|과 다르다)
+            return Sym("vert", "mid", pos=pos)
+        if name == "middle":   # \left\{ x \middle| … \right\}
+            nxt = self.next()
+            v = vocab.ALIASES.get(nxt.val, nxt.val) if nxt.kind == "cmd" else nxt.val
+            if (nxt.kind == "sym" and v == "|") or (nxt.kind == "cmd" and v in ("|", "mid")):
+                return Sym("vert", "mid", pos=pos)
+            raise MathError("지원하지 않는 \\middle 구분자", pos)
+        if name == "not":
+            return self.negation(tok)
+        if name in vocab.NEG_DIRECT:
+            script, nm = vocab.NEG[vocab.NEG_DIRECT[name]]
+            return Sym(script, nm, pos=pos)
         if name in vocab.FUNCS:
             if vocab.FUNCS[name] == vocab.DOCUMENTED:
                 self.ctx.documented.append((name, pos))
@@ -343,6 +356,22 @@ class Parser:
         if name == "|":
             return Sym("|", "|", "bar", pos)
         raise MathError(f"지원하지 않는 명령 \\{name}", pos)
+
+    # -- \not\subset · \not{\subset} · \not=
+    def negation(self, tok):
+        t, i = self.t, self.i
+        grp = i + 2 < len(t) and t[i].kind == "lbrace" and t[i + 1].kind == "cmd" and t[i + 2].kind == "rbrace"
+        nxt = t[i + 1] if grp else (t[i] if i < len(t) else None)
+        if nxt is None:
+            raise MathError("\\not 뒤에 기호가 없음", tok.pos)
+        if not grp and nxt.kind == "sym" and nxt.val == "=":
+            self.i += 1
+            return Sym("!=", "ne", pos=tok.pos)
+        hit = vocab.NEG.get(vocab.ALIASES.get(nxt.val, nxt.val)) if nxt.kind == "cmd" else None
+        if hit is None:
+            raise MathError(f"지원하지 않는 부정 기호 \\not{nxt.val}", tok.pos)
+        self.i += 3 if grp else 1
+        return Sym(hit[0], hit[1], pos=tok.pos)
 
     # -- \text · \mathrm · \mathbb
     def text_like(self, name, tok):
@@ -390,7 +419,7 @@ class Parser:
             body_toks.append(t)
         c = self.next()
         close_s = _delim_script(c, pos, "close")
-        return Delim(open_s, close_s, Parser(body_toks, self.ctx).parse_seq(), explicit=True)
+        return Delim(open_s, close_s, Parser(body_toks, self.ctx).parse_seq(in_set=open_s == "lbrace"), explicit=True)
 
     # -- \begin{cases} … \end{cases}
     def environment(self, pos):
@@ -478,9 +507,29 @@ def _closer_key(n):
     return None
 
 
-def pair_delims(nodes):
-    """일반 괄호·대괄호·{ }·절댓값을 Delim으로 묶는다(높이가 있으면 변환 단계에서 LEFT/RIGHT로 승격)."""
+_SET_OPEN = Sym("lbrace", "set", "open")   # \left\{ … \right\} 본문에서 이미 열려 있는 { 를 대신하는 표시
+
+
+def _operand_like(n):
+    """앞에 이게 있으면 | 는 절댓값의 여는 선이 아니라 집합 조건 구분선이다."""
+    if isinstance(n, Sym):
+        return n.role == "close" or n.name in ("infty", "emptyset", "prime", "°")
+    return isinstance(n, (Num, Var, Rm, TextN, Script, Group, Delim, Frac, Sqrt, Deco))
+
+
+def _is_set_separator(out, stack):
+    if not stack or stack[-1][1].role != "open" or stack[-1][1].name not in ("{", "set"):
+        return False
+    prev = next((m for m in reversed(out) if not isinstance(m, Space)), None)
+    return prev is not None and _operand_like(prev)
+
+
+def pair_delims(nodes, in_set=False):
+    """일반 괄호·대괄호·{ }·절댓값을 Delim으로 묶는다(높이가 있으면 변환 단계에서 LEFT/RIGHT로 승격).
+    { 바로 안에서 피연산자 뒤에 오는 | 는 집합 조건 구분선(vert)이다: {x | x>0}. {|x|, 1}·{1, |x|}은 절댓값이다."""
     out, stack = [], []   # stack: (out 위치, 여는 Sym)
+    if in_set:
+        stack.append((-1, _SET_OPEN))
     for n in nodes:
         if isinstance(n, Sym) and n.role == "open":
             stack.append((len(out), n))
@@ -490,6 +539,8 @@ def pair_delims(nodes):
             if stack and stack[-1][1].role == "bar":
                 idx, o = stack.pop()
                 out[idx:] = [Delim("|", "|", out[idx + 1:])]
+            elif _is_set_separator(out, stack):
+                out.append(Sym("vert", "mid", pos=n.pos))
             else:
                 stack.append((len(out), n))
                 out.append(n)

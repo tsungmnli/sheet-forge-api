@@ -12,6 +12,8 @@
    - 예외: 연립방정식(\\begin{cases} … \\end{cases})은 항상 math 하나로 쓴다. 그 안에 인쇄된 (가), (나) 같은 빈칸 이름도 식에서 떼지 말고 같은 math 안에 \\text{(가)}로 쓴다. 예: \\begin{cases} x=100-y \\\\ \\text{(가)}x+\\text{(나)}y=910 \\end{cases}
    - 수식 속 인쇄된 기호는 빠뜨리지 않는다. 글자·숫자 위의 막대·점 같은 장식도 허용 어휘에서 맞는 것을 골라 옮긴다. 허용 어휘로 쓸 수 없는 인쇄 기호는 생략하지 말고 uncertain(unclear_symbol)에 적는다. 학생이 손으로 찍거나 그린 것은 옮기지 않는다.
    - 예: 순환소수 0.0666…은 0.0\\dot{6}, 0.123123…은 0.\\dot{1}2\\dot{3}처럼 마디의 처음과 끝 숫자에만 점을 쓴다.
+   - 집합 기호는 인쇄된 모양 그대로 옮기고 비슷한 기호로 바꾸지 않는다. ⊄는 \\not\\subset, ⊅는 \\not\\supset, ⊈는 \\not\\subseteq, ∌는 \\not\\ni, ⊊는 \\subsetneq, 차집합은 \\setminus로 쓴다. ∈·∉·⊂ 같은 다른 기호로 바꾸지 않는다.
+   - 집합의 조건 구분선 |는 \\mid로 쓴다: {x | x>0}은 \\{x \\mid x>0\\}. 절댓값은 |x|로 쓴다. 조건에 한글이 들면 \\left\\{ … \\right\\}를 쓰지 말고 한글을 text 조각으로 나눈다: math \\{x \\mid x, text 는 짝수, math \\}.
    - JSON 안에서 LaTeX의 역슬래시는 반드시 두 번 쓴다(\\frac, \\text, \\begin).
 4. 그림(도형·그래프)은 내용을 설명하지 말고 영역만 알려 준다(크롭 이미지 전체를 0~1000으로 정규화한 [ymin,xmin,ymax,xmax], placement는 after_stem 또는 after_choices). 인쇄된 그림만 그림으로 본다. 인쇄된 표는 그림이 아니라 6번 규칙의 table이다. 학생이 손으로 그린 도형·그래프·표는 그림도 table도 아니다.
 5. 글자가 가려지거나 흐려 확신이 없는 곳은 uncertain에 위치(where)와 이유(reason: smudged, handwriting_overlap, unclear_symbol)를 적는다. 추측으로 채우지 않는다.

@@ -165,6 +165,19 @@ class EssaySubquestionTest(unittest.TestCase):
         normalize_read(obj)
         self.assertEqual(obj["uncertain"], [])
 
+    def test_set_with_hangul_condition_is_split_at_escaped_braces(self):
+        want = [("math", "\\{x \\mid x"), ("text", "는 짝수"), ("math", "\\}")]
+        _, flat, _ = run([M("\\{x \\mid x는 짝수\\}")])
+        self.assertEqual(flat[0], want)
+        _, flat, _ = run([M("\\left\\{x \\mid x는 짝수\\right\\}")])
+        self.assertEqual(flat[0], want)
+
+    def test_escaped_braces_do_not_count_as_structure(self):
+        _, flat, _ = run([M("\\{1, 2\\}는 집합")])
+        self.assertEqual(flat[0], [("math", "\\{1, 2\\}"), ("text", "는 집합")])
+        _, flat, _ = run([M("\\frac{가}{2}\\{")])
+        self.assertEqual(flat[0], [("math", "\\frac{가}{2}\\{")])
+
 
 if __name__ == "__main__":
     unittest.main()

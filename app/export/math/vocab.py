@@ -21,6 +21,9 @@ SYMBOLS = {
     # 집합
     "in": ("IN", VERIFIED), "notin": ("notin", VERIFIED), "subset": ("SUBSET", VERIFIED),
     "cup": ("cup", VERIFIED), "cap": ("cap", VERIFIED), "emptyset": ("EMPTYSET", VERIFIED),
+    "supset": ("SUPSET", VERIFIED), "subseteq": ("SUBSETEQ", VERIFIED), "supseteq": ("SUPSETEQ", VERIFIED),
+    "subsetneq": ("⊊", VERIFIED),      # 한글 수식 명령이 없어 특수문자 그대로 쓴다
+    "setminus": ("-", VERIFIED),       # 차집합: A - B
     "{": ("lbrace", VERIFIED), "}": ("rbrace", VERIFIED),
     # 기하. 평행·수직은 sample.hwpx(`bar{rm AB} ⫽ bar{rm CD}`, `bar {rm AB} BOT bar {rm CD}`)로 확인했다.
     # 평행은 VERT(‖)가 아니라 유니코드 ⫽(U+2AFD)다.
@@ -35,8 +38,7 @@ SYMBOLS = {
     # 그리스 소문자
     "alpha": ("alpha", VERIFIED), "beta": ("beta", VERIFIED), "theta": ("theta", VERIFIED), "pi": ("pi", VERIFIED),
     # --- 공식 문서 기준(렌더링 미확인) ---
-    "exists": ("EXIST", DOCUMENTED), "supset": ("SUPSET", DOCUMENTED), "subseteq": ("SUBSETEQ", DOCUMENTED),
-    "supseteq": ("SUPSETEQ", DOCUMENTED), "wedge": ("WEDGE", DOCUMENTED), "vee": ("VEE", DOCUMENTED),
+    "exists": ("EXIST", DOCUMENTED), "wedge": ("WEDGE", DOCUMENTED), "vee": ("VEE", DOCUMENTED),
     "sim": ("SIM", VERIFIED),          # 닮음: TRIANGLE rm ABC SIM TRIANGLE DEF (한글 확인)
     "cong": ("CONG", VERIFIED),        # 합동(≅). 한글 입력은 ~= 이지만 거의 안 쓰여 CONG으로 둠
     "approx": ("APPROX", DOCUMENTED),
@@ -46,6 +48,15 @@ SYMBOLS = {
 for _g in ("gamma", "delta", "epsilon", "zeta", "eta", "iota", "kappa", "lambda", "mu", "nu", "xi",
            "rho", "sigma", "tau", "upsilon", "phi", "chi", "psi", "omega"):
     SYMBOLS[_g] = (_g, DOCUMENTED)
+
+# 부정 집합 기호. 어휘표(SYMBOLS)에 넣지 않는 이유: 허용 어휘에 \nsubset을 올리면 웹 미리보기(KaTeX)가 못 그린다.
+# 인식 결과·웹 편집기는 \not\subset 꼴로 쓰고, \nsubset 같은 변형도 여기서 받는다. 값: (한글 스크립트, 이름).
+# ⊉(\nsupseteq)는 한글 명령 이름을 확인하기 전이라 일부러 뺀다(변환 실패로 막힌다).
+NEG = {
+    "subset": ("NSUBSET", "nsubset"), "supset": ("NSUPSET", "nsupset"), "subseteq": ("NSUBSETEQ", "nsubseteq"),
+    "ni": ("NOTNI", "notni"), "in": ("notin", "notin"),
+}
+NEG_DIRECT = {"nsubset": "subset", "nsupset": "supset", "nsubseteq": "subseteq", "notni": "ni"}
 
 # 함수명: 한글이 자동으로 곧은 글자로 표시한다. 소문자만 유효 [검증 v1 H04b·H05b·H06b].
 FUNCS = {
@@ -65,13 +76,15 @@ _RESERVED = {"over", "atop", "sqrt", "root", "of", "rm", "it", "bold", "left", "
              "vec", "hat", "dot", "ddot", "under", "arch", "tilde", "check", "acute", "grave", "dyad",
              "matrix", "pmatrix", "bmatrix", "dmatrix", "choose", "binom", "scale", "from", "to",
              "if", "for", "and", "hom", "ker", "deg", "arg", "dim", "pr", "exp", "sum", "int", "prod",
-             "in", "notin", "cup", "cap", "inf", "angle", "triangle", "mod", "times", "div", "cdot"}
-RESERVED_WORDS = _RESERVED | {v[0].lower() for v in SYMBOLS.values()} | set(FUNCS)
+             "in", "notin", "vert", "cup", "cap", "inf", "angle", "triangle", "mod", "times", "div", "cdot"}
+RESERVED_WORDS = (_RESERVED | {v[0].lower() for v in SYMBOLS.values()} | {v[0].lower() for v in NEG.values()}
+                  | set(FUNCS))
 
 # 유니코드로 들어오는 기호(OCR 출력 등) → 명령. 검증된 것만.
 UNICODE_CMD = {
     "≤": "le", "≥": "ge", "≠": "ne", "±": "pm", "×": "times", "÷": "div", "·": "cdot", "∞": "infty",
-    "∴": "therefore", "∈": "in", "∉": "notin", "⊂": "subset", "∪": "cup", "∩": "cap", "∅": "emptyset",
+    "∴": "therefore", "∈": "in", "∉": "notin", "⊂": "subset", "⊃": "supset", "⊆": "subseteq", "⊇": "supseteq", "⊊": "subsetneq", "∖": "setminus",
+    "⊄": "nsubset", "⊅": "nsupset", "⊈": "nsubseteq", "∌": "notni", "∪": "cup", "∩": "cap", "∅": "emptyset",
     "→": "to", "⌢": "frown", "⌒": "frown", "⇒": "Rightarrow", "⇔": "Leftrightarrow", "∠": "angle", "△": "triangle", "∘": "circ",
     "∀": "forall", "∥": "parallel", "⫽": "parallel", "⊥": "perp", "□": "Box", "θ": "theta", "π": "pi", "α": "alpha", "β": "beta",
 }
@@ -81,7 +94,8 @@ ALIASES = {
     "dfrac": "frac", "tfrac": "frac", "cfrac": "frac", "leq": "le", "geq": "ge", "neq": "ne",
     "rightarrow": "to", "implies": "Rightarrow", "iff": "Leftrightarrow", "lbrace": "{", "rbrace": "}",
     "varnothing": "emptyset", "dots": "ldots", "textrm": "mathrm", "text": "text", "mathbb": "mathbb",
-    "lvert": "|", "rvert": "|", "overline": "overline", "bar": "overline", "displaystyle": "displaystyle",
+    "lvert": "|", "rvert": "|", "vert": "|", "overline": "overline", "bar": "overline", "displaystyle": "displaystyle",
+    "varsubsetneq": "subsetneq", "subsetneqq": "subsetneq", "smallsetminus": "setminus",
     "overgroup": "overparen", "wideparen": "overparen", "overarc": "overparen",   # 호(arc)를 나타내는 같은 뜻의 표기
 }
 

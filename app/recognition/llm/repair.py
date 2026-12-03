@@ -89,9 +89,14 @@ _SHELL = re.compile(r"\\(?:text|mathrm|mbox)$")
 
 
 def _hangul_in_structure(latex):
-    """한글이 수식 구조의 { } 안에 있는가. 맨 바깥의 \text{..} 같은 껍데기 안은 구조로 치지 않는다(껍데기는 벗겨도 식이 안 깨진다)."""
+    """한글이 수식 구조의 { } 안에 있는가(\\{ \\} 는 제외). 맨 바깥의 \text{..} 같은 껍데기 안은 구조로 치지 않는다(껍데기는 벗겨도 식이 안 깨진다)."""
     stack = []
-    for i, c in enumerate(latex):
+    i = 0
+    while i < len(latex):
+        c = latex[i]
+        if c == "\\":   # \{ \} 는 글자 괄호라 구조의 { } 가 아니다(집합 {x | x는 짝수}가 통째로 남던 원인)
+            i += 2
+            continue
         if c == "{":
             shell = not stack and _SHELL.search(latex[:i].rstrip())
             stack.append("shell" if shell else "struct")
@@ -99,6 +104,7 @@ def _hangul_in_structure(latex):
             if stack: stack.pop()
         elif "struct" in stack and _HANGUL.match(c):
             return True
+        i += 1
     return False
 
 
