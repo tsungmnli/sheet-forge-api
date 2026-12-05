@@ -8,6 +8,7 @@ from sqlalchemy import update
 from ..db.models import Worksheet
 from ..export.hwpx import ExportMeta, ExportPreset, ExportRequest, export_hwpx
 from .adapters.store_images import StoreImages
+from .choice_split import resolve_choice_crops
 from .errors import ApiError
 from .export_source import load_problems, load_worksheet
 from .messages import report_message, report_summary
@@ -16,17 +17,27 @@ from .service import safe_filename
 from .settings import Settings
 
 
+def _figure_count(content) -> int:
+    """문항 그림 수 + 선택지 안의 그림(image inline) 수."""
+    c = content or {}
+    n = len(c.get("figures") or [])
+    for it in (c.get("choices") or {}).get("items") or []:
+        n += sum(1 for il in it or [] if isinstance(il, dict) and il.get("t") == "image")
+    return n
+
+
 def run_worksheet_export(ro_session, store, owner: str, wid: str, settings: Settings, now):
     """(파일 이름, ExportResult, {problem_id: exam_id}). 라이브러리 예외(EmptyExportError 등)는 그대로 올린다."""
     ws = load_worksheet(ro_session, owner, wid)
     problems = load_problems(ro_session, ws)
     if len(problems) > settings.max_problems:
         raise ApiError(413, "TOO_MANY_PROBLEMS", f"문항은 최대 {settings.max_problems}개")
-    if sum(len((p["content"] or {}).get("figures") or []) for p in problems) > settings.max_figures:
+    if sum(_figure_count(p["content"]) for p in problems) > settings.max_figures:
         raise ApiError(413, "TOO_MANY_FIGURES", f"그림은 최대 {settings.max_figures}개")
     preset = ExportPreset.from_dict(ws.preset)       # 잘못된 값이면 PresetError → 422
     preset.on_unconfirmed = ws.unconfirmed_policy    # 문제지 설정이 우선
     images = StoreImages(store, settings.max_image_bytes, settings.max_image_px)
+    images = resolve_choice_crops(problems, images)   # 나눈 선택지 그림은 지금 그림에서 잘라 넣는다
     result = export_hwpx(ExportRequest(problems, preset, ExportMeta(ws.title, now, ws.subtitle), images))
     links = {p["id"]: p["exam_id"] for p in problems}   # 리포트 link용
     return safe_filename(ws.title), result, links

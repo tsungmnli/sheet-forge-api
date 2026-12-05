@@ -30,7 +30,7 @@ GOLDEN = [
     (r"\begin{cases}a\\b\end{cases}", "cases{a # b}"),
     (r"x \in A", "x IN rm A"),                  # 대문자는 rm (test_math_roman)
     (r"|x|", "|x|"),
-    (r"A^{c}", "A ^{c}"),
+    (r"A^{c}", "rm A it ^{rm C it}"),    # 여집합: 밑과 C 모두 rm (parser._is_complement)
     (r"a \le b", "a LEQ b"),
     (r"a \ne b", "a != b"),
     (r"\overline{AB}", "bar {rm A B}"),

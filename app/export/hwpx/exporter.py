@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from .builders import (Equation, ParagraphSpec, Picture, TitlePart, blank_paragraph, build_problem_paragraphs,
+from .builders import (Equation, ParagraphSpec, Picture, TablePart, TitlePart, blank_paragraph, build_problem_paragraphs,
                        clean_text, is_essay, title_box_spec)
 from .errors import EmptyExportError, MissingNumberError, UnconfirmedProblemError
 from .header_patch import patch_header
@@ -88,13 +88,33 @@ def _para_id(reg: StyleRegistry, layout: LayoutContext, s: ParagraphSpec) -> int
         return reg.para(ParaKey("LEFT", False, False))
     if s.role == "box":  # 상자: 안쪽 본문은 왼쪽 정렬, <보기> 제목은 가운데 정렬(제목 없는 상자는 제목 문단 없음). 상자를 담는 문단은 왼쪽 정렬
         b = s.parts[0]
-        b.body_pr = reg.para(ParaKey("LEFT", False, False))
+        tab = reg.tab(b.tab_w, b.tab_cols) if b.tab_cols > 1 else 0   # 긴 공백 자리는 열 균등 탭 정지
+        b.body_pr = reg.para(ParaKey("LEFT", False, False, tab))
         b.title_pr = reg.para(ParaKey("CENTER", False, False)) if b.title else 0
         return reg.para(ParaKey("LEFT", s.keep_with_next, s.keep_lines, 0, 0, gap))
+    if s.role == "choice_grid":  # 그림이 든 선택지: 번호 칸+내용 칸 표(테두리 없음). 칸 안 글은 왼쪽 정렬
+        b = s.parts[0]
+        b.cell_pr = reg.para(ParaKey("LEFT", False, False))
+        b.border_id = reg.plain_border()
+        return reg.para(ParaKey("LEFT", s.keep_with_next, s.keep_lines))
     if s.role == "choice":  # 선택지 행: 왼쪽 정렬 + 열 균등 탭 정지 [설계 7장]
         tab = reg.tab(layout.col_w, s.tab_cols) if s.tab_cols > 1 else 0
         return reg.para(ParaKey("LEFT", s.keep_with_next, s.keep_lines, tab))
     return reg.para(ParaKey(layout.align, s.keep_with_next, s.keep_lines, 0, 0, gap))
+
+
+def _number_inline(ps: list) -> list:
+    """번호 문단을 첫 본문 문단 앞에 붙여 같은 줄로 만든다(03. 다음 중…).
+    첫 블록이 본문 문단이 아니면(상자·표·소문항·빈 문단) 번호를 따로 한 줄에 둔다."""
+    if len(ps) < 2 or ps[1].role != "body" or not ps[1].parts:
+        return ps
+    num = "".join(p for p in ps[0].parts if isinstance(p, str)) + " "
+    first = ps[1]
+    if isinstance(first.parts[0], str):
+        first.parts = [num + first.parts[0], *first.parts[1:]]
+    else:
+        first.parts = [num, *first.parts]
+    return ps[1:]
 
 
 def export_hwpx(req: ExportRequest) -> ExportResult:
@@ -131,9 +151,13 @@ def export_hwpx(req: ExportRequest) -> ExportResult:
     for prob in chosen:
         number = (_source_text(prob) if by_source
                   else preset.numbering.format.format(n=preset.numbering.start + emitted))
+        if preset.numbering.inline and number and number[-1].isdigit():
+            number += "."   # 같은 줄: 03. 다음 중…
         ps = build_problem_paragraphs(prob, number, report, layout, preset.choices.safety_ratio,
                                       req.images, preset.figures.default_width_mm,
-                                      sub_blank_lines=preset.spacing.blank_lines)   # 소문항 앞 빈 줄 = 문항
+                                      # 소문항 앞 빈 줄: 논술형은 풀이 공간(문항 사이와 같게), 일반 문항의 짧은 소문항은 따로(기본 0)
+                                      sub_blank_lines=(preset.spacing.blank_lines if is_essay(prob)
+                                                       else preset.spacing.sub_blank_lines))
         if ps is None:
             continue
         emitted += 1
@@ -144,6 +168,8 @@ def export_hwpx(req: ExportRequest) -> ExportResult:
             if prob.get("exam_id") != prev_exam and label:   # 출처 줄은 뒤따르는 문항과 같은 쪽에 둔다
                 specs.append(ParagraphSpec([f"[{label}]"], True, True, role="source"))
             prev_exam = prob.get("exam_id")
+        if preset.numbering.inline:
+            ps = _number_inline(ps)
         specs.extend(ps)
         specs.extend(blank_paragraph() for _ in range(preset.spacing.blank_lines))
     if not specs:
@@ -172,7 +198,16 @@ def export_hwpx(req: ExportRequest) -> ExportResult:
         report.add("FOOTER_TALL", "warn",
                    f"쪽 번호가 꼬리말 여백보다 높아 그대로면 본문과 겹칠 수 있어서, 꼬리말 여백을 "
                    f"{_mm(layout.footer_raised_from)}에서 {_mm(layout.footer)}로 올렸어요.")
-    pics = [p for s in specs for p in s.parts if isinstance(p, Picture)]
+    def _pictures(s):   # 문서 순서대로: 문단의 그림과 표 칸 안의 그림
+        for p in s.parts:
+            if isinstance(p, Picture):
+                yield p
+            elif isinstance(p, TablePart):
+                for row in p.rows:
+                    for cell in row:
+                        yield from (q for q in cell or [] if isinstance(q, Picture))
+
+    pics = [p for s in specs for p in _pictures(s)]
     for k, p in enumerate(pics, start=1):  # 문서 순서대로 image1, image2 …
         p.bin_id = k
     n_text = sum(1 for s in specs if s.role in ("body", "sub"))

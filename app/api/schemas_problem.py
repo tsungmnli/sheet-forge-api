@@ -162,7 +162,7 @@ class OcrOut(BaseModel):
 
 class HintOut(BaseModel):
     path: str
-    kind: Literal["low_confidence", "math_warning", "hwp_fix"]
+    kind: Literal["low_confidence", "math_warning", "hwp_fix", "figure_choices"]
     message: str | None = None
 
 

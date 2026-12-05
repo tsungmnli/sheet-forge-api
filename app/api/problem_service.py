@@ -14,6 +14,7 @@ from ..db.models import Page, Problem, ReadUsage, Segment
 from ..jobs import enqueue
 from .edit_stats import count_edits
 from .errors import ApiError
+from .choice_split import check_boxes, choice_refs, is_box_piece, split_figure, strip_split
 from .figure_erase import erase_base_ref, prepare_erased
 from .messages import friendly
 from .problem_logic import (MAX_FIGURES, analyze, empty_content, normalize_content, preview, preview_tex, search_text)
@@ -70,15 +71,39 @@ def _redraw_running(content) -> bool:
     return any((f.get("redraw") or {}).get("state") == "running" for f in (content or {}).get("figures") or [])
 
 
+def _with_choice_urls(content):
+    """선택지 안 그림에 보여 주기용 url을 붙여 돌려준다(저장된 값은 바꾸지 않는다).
+    상자 조각(fig·box)은 그 그림의 지금 화면 그림 주소(url)와 상자 비율(rect)을 붙이고, 웹이 rect만큼 잘라 보여 준다."""
+    items = ((content or {}).get("choices") or {}).get("items")
+    if not items or not (choice_refs(content) or any(is_box_piece(il) for it in items for il in it or [])):
+        return content
+    figs = {f.get("id"): f for f in content.get("figures") or []}
+
+    def with_url(il):
+        if not isinstance(il, dict) or il.get("t") != "image":
+            return il
+        if is_box_piece(il):
+            fig = figs.get(il["fig"]) or {}
+            cs = fig.get("choice_split")
+            boxes = (cs.get("boxes") if isinstance(cs, dict) else None) or []
+            i = il.get("box")
+            rect = boxes[i] if isinstance(i, int) and 0 <= i < len(boxes) else None
+            return dict(il, url=image_url(erase_base_ref(fig)), rect=rect)
+        return dict(il, url=image_url(il.get("ref"))) if il.get("ref") else il
+
+    new = [[with_url(il) for il in item or []] for item in items]
+    return {**content, "choices": {**content["choices"], "items": new}}
+
+
 def problem_view(session, p: Problem) -> dict:
     seg = session.get(Segment, p.segment_id)
-    hints, blockers, has = analyze(p.content)
+    hints, blockers, has = analyze(p.content, p.ocr_meta)
     if not has:
         blockers = [{"path": "", "code": "EMPTY_PROBLEM", "message": friendly("EMPTY_PROBLEM")}] + blockers
     return {"id": p.id, "exam_id": p.exam_id, "status": p.status, "version": p.version,
             "source": {"page_id": seg.page_id, "segment_id": seg.id, "bbox": list(seg.bbox), "number": seg.number,
                        "kind": seg.kind, "crop_url": image_url(p.crop_ref)},
-            "content": p.content, "points": p.points, "ocr": {"has_recognized": p.recognized is not None},
+            "content": _with_choice_urls(p.content), "points": p.points, "ocr": {"has_recognized": p.recognized is not None},
             "hints": hints,
             "removed_figures": (p.ocr_meta or {}).get("removed_figures") or [],
             "fail_reason": _fail_reason(p),
@@ -215,7 +240,7 @@ def put_content(session, owner: str, pid: str, version: int, content_in, points)
     p = _load(session, owner, pid, lock=True)
     _check_version(p, version)
     _require_editable(p)
-    content = normalize_content(content_in, (p.content or {}).get("figures") or [])
+    content = normalize_content(content_in, (p.content or {}).get("figures") or [], choice_refs(p.content))
     p.content, p.points, p.search_text = content, points, search_text(content)
     _bump(p)
     session.commit()
@@ -341,6 +366,50 @@ def add_figure(session, owner: str, pid: str, bbox, placement: str, width_mm: fl
     _bump(p)
     enqueue(session, owner, "figure_clean", "figure", fig["id"])
     session.commit()
+    return problem_view(session, p)
+
+
+def split_choices(session, store, owner: str, pid: str, fid: str, boxes, width_mm) -> dict:
+    """그림(fid)에 상자(비율 좌표, ①부터 순서)를 저장하고 선택지 ①~를 그 상자 조각으로 채운다(AI 호출·파일 생성 없음).
+    선택지 내용은 통째로 바뀌고, 그림에는 choice_split={boxes, width_mm}가 붙어 내보내기에서 빠진다.
+    내보낼 때 그 시점의 그림에서 잘라 넣으므로 그림을 고치면 선택지가 따라간다. 다시 나누면 상자만 바뀐다."""
+    p = _load(session, owner, pid, lock=True)
+    _require_editable(p)
+    fig = _figure(p, fid)
+    _require_not_redrawing(fig)
+    if fig.get("state") != "ready":
+        raise ApiError(409, "FIGURE_NOT_READY")
+    boxes = [check_bbox(b) for b in boxes]
+    src = erase_base_ref(fig)
+    obj = store.get(src) if store is not None and src else None
+    if obj is None:
+        raise ApiError(404, "NOT_FOUND")
+    check_boxes(obj[0], boxes)
+    old = choice_refs(p.content)   # 옛 방식(잘린 파일)으로 나눈 적이 있으면 그 파일은 지운다
+    items = [[{"t": "image", "fig": fid, "box": i, **({"width_mm": width_mm} if width_mm else {})}] for i in range(len(boxes))]
+    split = {"boxes": boxes, **({"width_mm": width_mm} if width_mm else {})}
+    figures = [dict(f, choice_split=split) if f.get("id") == fid else {k: v for k, v in f.items() if k != "choice_split"}
+               for f in p.content["figures"]]
+    p.content = {**p.content, "choices": {**(p.content.get("choices") or {}), "items": items}, "figures": figures}
+    p.search_text = search_text(p.content)
+    _bump(p)
+    session.commit()
+    _drop_files(store, *old)
+    return problem_view(session, p)
+
+
+def clear_choice_split(session, store, owner: str, pid: str) -> dict:
+    """나누기를 푼다: 선택지의 그림 조각을 비우고 원래 그림이 다시 내보내기에 나가게 한다."""
+    p = _load(session, owner, pid, lock=True)
+    _require_editable(p)
+    old = choice_refs(p.content)
+    if not old and not any(f.get("choice_split") for f in p.content.get("figures") or []):
+        return problem_view(session, p)
+    p.content = strip_split(p.content)
+    p.search_text = search_text(p.content)
+    _bump(p)
+    session.commit()
+    _drop_files(store, *old)
     return problem_view(session, p)
 
 
@@ -521,10 +590,12 @@ def delete_figure(session, owner: str, pid: str, fid: str) -> dict:
     # 파일은 지우지 않고 그림 정보만 보관해 두면 언제든 되살릴 수 있다.
     # content 안에 두면 자동 저장이 content를 새로 만들 때 사라지므로 ocr_meta에 둔다.
     meta = dict(p.ocr_meta or {})
-    removed = [dict(fig, removed_at=datetime.now(timezone.utc).isoformat())] + [
+    kept = {k: v for k, v in fig.items() if k != "choice_split"}   # 되살릴 때 선택지에서 빠진 채 숨지 않게 표시를 뗀다
+    removed = [dict(kept, removed_at=datetime.now(timezone.utc).isoformat())] + [
         r for r in meta.get("removed_figures") or [] if r.get("id") != fid]
     p.ocr_meta = {**meta, "removed_figures": removed[:MAX_REMOVED_FIGURES]}
-    p.content = {**p.content, "figures": [f for f in p.content["figures"] if f.get("id") != fid]}
+    content = strip_split(p.content, fid) if split_figure(p.content, fid) else p.content
+    p.content = {**content, "figures": [f for f in content["figures"] if f.get("id") != fid]}
     p.search_text = search_text(p.content)
     _bump(p)
     session.commit()

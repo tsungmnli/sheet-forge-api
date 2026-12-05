@@ -35,9 +35,21 @@ DEFAULT_CLEAN_COLOR = "keep"   # 기본은 색 유지: 인쇄된 색 그림이 �
 def level_key(level: int, color: str) -> str:
     return f"k{level}" if color == "keep" else str(level)
 FIGURE_WIDTH_MM = 60.0      # 읽기에서 만든 그림의 기본 폭(add_figure 기본값과 같다)
+CHOICES_PAD = (0.01, 0.025, 0.01)   # 선택지 그림 상자 여유(좌우, 위, 아래). 문제 크롭 대비 비율, 사진 1장 기준
+CHOICES_WIDTH_MM = 85.0     # 선택지 그림은 그래프 여러 개가 한 장이라 넓게 넣는다(단보다 넓으면 내보낼 때 단 폭에 맞춘다)
 
 
-def figures_from_read(raw_figures) -> list:
+def _pad_choices_figure(figures: list) -> None:
+    """선택지 그림은 상자가 빠듯해 맨 위의 ①② 번호가 잘린다. 가장 아래에 있는 그림을 선택지 그림으로 보고 늘린다."""
+    if figures:
+        f = max(figures, key=lambda x: x["bbox"][3])
+        x0, y0, x1, y1 = f["bbox"]
+        side, top, bottom = CHOICES_PAD
+        f["width_mm"] = CHOICES_WIDTH_MM
+        f["bbox"] = [max(0.0, x0 - side), max(0.0, y0 - top), min(1.0, x1 + side), min(1.0, y1 + bottom)]
+
+
+def figures_from_read(raw_figures, unsupported_block: str | None = None) -> list:
     """읽기 결과의 그림 상자(box_2d=[ymin,xmin,ymax,xmax], 0~1000)를 그림 항목(bbox=[x0,y0,x1,y1], 0~1)으로 바꾼다.
 
     크롭 이미지 전체 기준이라 변환만 하면 된다. 너무 작거나 뒤집힌 상자는 건너뛴다(check_bbox와 같은 기준).
@@ -53,7 +65,10 @@ def figures_from_read(raw_figures) -> list:
         out.append({"id": new_id("fig"), "kind": "crop", "bbox": [x0, y0, x1, y1], "raw_ref": None,
                     "clean_ref": None, "use": "clean", "placement": f.get("placement") or "after_stem",
                     "width_mm": FIGURE_WIDTH_MM, "state": "processing"})
-    return out[:MAX_FIGURES]
+    out = out[:MAX_FIGURES]
+    if unsupported_block == "figure_choices":
+        _pad_choices_figure(out)
+    return out
 
 
 def _drop(store, *refs) -> None:
@@ -98,8 +113,11 @@ def handle_problem_read(db, store, recognizer, job, tier: str = "default") -> No
             _drop(store, crop_ref)
             return
         kept = (p.content or {}).get("figures") or []
+        old_choice = [il["ref"] for it in ((p.content or {}).get("choices") or {}).get("items") or [] for il in it or []
+                      if isinstance(il, dict) and il.get("t") == "image" and il.get("ref")]
+        kept = [{k: v for k, v in f.items() if k != "choice_split"} for f in kept]   # 선택지가 새로 읽히므로 나누기는 풀린다
         # 그림은 서버가 관리: 이미 있으면 다시 읽어도 유지(고친 범위 보호), 없을 때만 읽기 결과로 만든다
-        new_figs = [] if kept else figures_from_read(result.figures)
+        new_figs = [] if kept else figures_from_read(result.figures, (result.meta or {}).get("unsupported_block"))
         content["figures"] = kept or new_figs
         log.info("읽기 그림 반영 problem=%s kept=%d read=%d new=%d", job.target_id, len(kept),
                  len(result.figures or []), len(new_figs))
@@ -116,7 +134,7 @@ def handle_problem_read(db, store, recognizer, job, tier: str = "default") -> No
         for f in new_figs:
             enqueue(s, job.owner_id, "figure_clean", "figure", f["id"])
         s.commit()
-    _drop(store, old_crop)
+    _drop(store, old_crop, *old_choice)
 
 
 def handle_problem_reread(db, store, recognizer, job) -> None:

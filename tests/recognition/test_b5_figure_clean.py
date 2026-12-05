@@ -89,6 +89,15 @@ class FigureCleanTest(unittest.TestCase):
         out = np.array(Image.open(io.BytesIO(res.clean)))
         self.assertLess(float(out[165:205, 215:275].mean()), 60)
 
+    def test_faint_dashed_line_is_kept_at_default_level(self):
+        img = _figure()
+        for x in range(20, 180, 8):                                   # 흐린 가로 점선
+            cv2.line(img, (x, 225), (x + 4, 225), (165, 165, 165), 1)
+        out, _, _ = clean_figure(img)
+        self.assertGreater(int((out[224:227, 20:180].min(axis=0) < 235).sum()), 60)
+        strong, _, _ = clean_figure(img, 3)
+        self.assertGreater(int(strong[224:227, 20:180].min()), 235)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -62,7 +62,8 @@ GREEK_UPPER = ("Gamma", "Delta", "Theta", "Lambda", "Xi", "Pi", "Sigma", "Phi", 
 for _g in GREEK_UPPER:
     SYMBOLS[_g] = (_g.upper(), VERIFIED)
 # 앞뒤에 얇은 공백(`)을 넣는 기호·함수
-SPACED_SYMS = {"Leftarrow", "leftrightarrow", "Rightarrow", "Leftrightarrow"}
+SPACED_SYMS = {"Leftarrow", "leftrightarrow", "Rightarrow", "Leftrightarrow",
+               "mid"}   # mid = 집합 조건 구분선 {x | …}의 vert. 붙으면 답답해서 앞뒤에 얇은 공백을 둔다
 SPACED_FUNCS = {"mod"}
 # 짝 구분자와 행렬 환경(LaTeX 이름 → 한글 명령)
 FLOOR_CEIL = {"lfloor": "rfloor", "lceil": "rceil"}

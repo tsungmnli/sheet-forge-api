@@ -8,7 +8,7 @@ from pathlib import Path
 from .. import meter
 from ..ports import LlmLimits
 
-PROMPT_VERSION = "figure_master_v3"
+PROMPT_VERSION = "figure_master_v4"
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / (PROMPT_VERSION + ".md")
 MAX_MEMO = 300
 _BLANK = re.compile(r"_{3,}")   # 메모 칩의 빈칸(___). 채우지 않은 채로 AI에 보내지 않는다

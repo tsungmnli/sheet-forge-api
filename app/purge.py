@@ -18,6 +18,8 @@ def _figure_refs(content) -> list:
         out.extend(v for v in (f.get("raw_ref"), f.get("clean_ref"), f.get("pick_ref"), (f.get("redraw") or {}).get("preview_ref"),
                                ((f.get("redraw") or {}).get("undo") or {}).get("clean_ref"),
                                *(f.get("levels") or {}).values()) if v)
+    for item in ((content or {}).get("choices") or {}).get("items") or []:   # 선택지 그림 나누기로 자른 그림
+        out.extend(il["ref"] for il in item or [] if isinstance(il, dict) and il.get("t") == "image" and il.get("ref"))
     return out
 
 

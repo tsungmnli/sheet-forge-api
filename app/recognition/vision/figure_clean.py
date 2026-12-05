@@ -1,6 +1,7 @@
 """④ 그림 정리(작업자 전용, LLM 없음). 설계 7장.
 
 조명 평탄화 → 색 필기 제거(채도 높은 픽셀을 흰색으로) → 진한 픽셀만 남기고 작은 덩어리 제거(세기 1~4, 안티앨리어싱은 유지).
+약하게·보통 단계는 흐린 선(가로·세로 점선과 축, 진한 선에 이어진 흐린 부분)을 되살린다.
 잉크가 정리 전의 40% 미만으로 줄면 과제거로 보고 정리본을 버린다(CleanResult.clean=None, 원본 그림을 쓴다).
 검정·연필 필기는 색으로 못 지운다(알려진 한계, 선 굵기 필터는 E4에서 시험).
 """
@@ -31,6 +32,12 @@ LEVELS = {            # level: (어두움 기준 T, 지울 덩어리 최대 크�
     4: (80, 150),     # 아주 강하게
 }
 DEFAULT_LEVEL = 2
+RESCUE_LEVELS = (1, 2)  # 흐린 선을 되살리는 단계. 3·4(강하게)는 지우는 것이 목적이라 하지 않는다
+FAINT_VAL = 185         # 이보다 어두우면 흐린 선 후보(화면을 찍은 사진의 얇은 점선·축)
+LINE_GAP = 11           # 이 길이 이하의 끊김(점선 간격)은 잇는다. 1000px 폭 기준
+LINE_MIN = 35           # 이은 뒤 이 길이 이상인 가로·세로 줄만 선으로 본다. 1000px 폭 기준
+LINE_GAP_FLOOR = 7      # 좁은 그림도 점선 간격(픽셀)은 크게 줄지 않으므로 두는 하한
+LINE_MIN_FLOOR = 15
 
 
 def _hue_dist(hue, center):
@@ -81,6 +88,29 @@ def extract_palette(rgb):
     return out
 
 
+def _axis_lines(weak, scale_w):
+    """흐린 후보 중 가로·세로로 길게 늘어선 픽셀(점선, 축). 비스듬한 필기는 잡히지 않는다."""
+    gap, length = max(LINE_GAP_FLOOR, int(LINE_GAP * scale_w)) | 1, max(LINE_MIN_FLOOR, int(LINE_MIN * scale_w))
+    pad = gap + length
+    src = cv2.copyMakeBorder(weak, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
+    out = np.zeros_like(src)
+    for horizontal in (True, False):
+        close = np.ones((1, gap) if horizontal else (gap, 1), np.uint8)
+        opened = np.ones((1, length) if horizontal else (length, 1), np.uint8)
+        out |= cv2.morphologyEx(cv2.morphologyEx(src, cv2.MORPH_CLOSE, close), cv2.MORPH_OPEN, opened)
+    return out[pad:-pad, pad:-pad] & weak
+
+
+def _faint_lines(gray, strong):
+    """되살릴 흐린 선: 가로·세로 줄 + 남긴 진한 선(strong)에 이어진 흐린 덩어리."""
+    weak = (gray < FAINT_VAL).astype(np.uint8)
+    n, lab = cv2.connectedComponents(weak, connectivity=8)
+    linked = np.zeros(n, bool)
+    linked[np.unique(lab[strong & (weak > 0)])] = True
+    linked[0] = False
+    return linked[lab] | (_axis_lines(weak, gray.shape[1] / 1000.0) > 0)
+
+
 def clean_figure(rgb, level=DEFAULT_LEVEL, keep_color=False, erase_hues=None):
     """RGB 배열 → (정리한 회색조 배열, 정리 전 잉크 수, 정리 후 잉크 수).
     조명 평탄화 → 색 필기 제거 → 기준보다 어두운 픽셀만 남김 → 작은 덩어리(종이 점, 연한 낙서 조각) 제거.
@@ -107,6 +137,12 @@ def clean_figure(rgb, level=DEFAULT_LEVEL, keep_color=False, erase_hues=None):
     mask = cv2.dilate(keep[lab].astype(np.uint8), np.ones((5, 5), np.uint8))   # 안티앨리어싱 테두리
     stretched = np.clip((gray.astype(np.float32) - T * 0.4) * 255.0 / (T * 1.1 - T * 0.4), 0, 255).astype(np.uint8)
     out = np.where(mask > 0, stretched, 255).astype(np.uint8)
+    if level in RESCUE_LEVELS:
+        faint = _faint_lines(gray, keep[lab] & (dark > 0)).astype(np.uint8)
+        faint = cv2.dilate(faint, np.ones((3, 3), np.uint8))
+        # 흐린 선은 위의 대비 늘리기로는 흰색이 되므로 더 넓은 범위로 늘린다
+        soft = np.clip((gray.astype(np.float32) - T * 0.4) * 255.0 / (FAINT_VAL + 10 - T * 0.4), 0, 255).astype(np.uint8)
+        out = np.where(faint > 0, np.minimum(soft, out), out)
     return out, ink_before, int(np.count_nonzero(out < T))
 
 

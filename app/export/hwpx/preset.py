@@ -48,6 +48,7 @@ class Numbering:
     format: str = "{n:02d}"
     start: int = 1
     mode: str = "sequence"  # sequence: 담은 순서대로 새로 매김 | source: 시험지의 원래 번호 그대로
+    inline: bool = False    # False: 번호를 따로 한 줄에(03 ↵ 다음 중…) | True: 첫 문단과 같은 줄에(03. 다음 중…)
 
 
 @dataclass
@@ -100,7 +101,8 @@ class TitleBox:
 @dataclass
 class Spacing:
     between_problems: str = "blank_paragraph"
-    blank_lines: int = 1   # 문제 사이 빈 줄 수(풀이 공간). 0~20
+    blank_lines: int = 1   # 문제 사이 빈 줄 수(풀이 공간). 0~20. 논술형 문항은 소문항 사이에도 이만큼 둔다
+    sub_blank_lines: int = 0   # 논술형이 아닌 문항의 소문항 사이 빈 줄 수. 0~20. 0이면 붙여서 낸다
 
 
 @dataclass
@@ -276,6 +278,8 @@ def validate_preset(p: ExportPreset) -> list:
     n = p.numbering
     if n.mode not in ("sequence", "source"):
         err("PRESET_NUMBERING", "numbering.mode는 sequence/source")
+    if not isinstance(n.inline, bool):
+        err("PRESET_NUMBERING", "numbering.inline은 true/false")
     if not (isinstance(n.start, int) and not isinstance(n.start, bool)):
         err("PRESET_NUMBERING", "numbering.start는 정수")
     else:
@@ -286,6 +290,9 @@ def validate_preset(p: ExportPreset) -> list:
 
     if p.spacing.between_problems != "blank_paragraph":
         err("PRESET_SPACING", "between_problems는 blank_paragraph만 지원")
+    sbl = p.spacing.sub_blank_lines
+    if not (isinstance(sbl, int) and not isinstance(sbl, bool) and 0 <= sbl <= 20):
+        err("PRESET_SPACING", "sub_blank_lines는 0~20의 정수")
     bl = p.spacing.blank_lines
     if not (isinstance(bl, int) and not isinstance(bl, bool) and 0 <= bl <= 20):  # [제안]
         err("PRESET_SPACING", "blank_lines는 0~20의 정수")

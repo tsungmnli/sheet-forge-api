@@ -703,12 +703,41 @@ def _flatten_primes(nodes):
     return out
 
 
+_SET_OPS = frozenset({"cup", "cap", "setminus"})
+
+
+def _set_like(nodes):
+    """대문자 집합 이름과 집합 연산만으로 된 목록(A, A∪B …)."""
+    return (any(_is_upper(x) for x in nodes)
+            and all(_is_upper(x) or (isinstance(x, Sym) and x.name in _SET_OPS) for x in nodes))
+
+
+def _is_complement(n):
+    """여집합 표기: 밑이 대문자 집합(A, (A∪B))이고 첨자가 c나 C 하나뿐인 A^c·A^C.
+    밑이 소문자인 x^c는 지수라서 해당 없다. 사진에서 소문자 c로 읽히는 일이 있어 c·C를 같게 본다."""
+    if not isinstance(n, Script) or n.sub is not None or not n.sup or len(n.sup) != 1:
+        return False
+    s = n.sup[0]
+    s = s.body[0] if isinstance(s, Rm) and len(s.body) == 1 else s
+    if not (isinstance(s, Var) and s.c in ("c", "C")):
+        return False
+    b = n.base
+    if isinstance(b, Rm):
+        b = b.body[0] if len(b.body) == 1 else None
+    if isinstance(b, Var):
+        return b.c.isascii() and b.c.isupper()
+    return isinstance(b, Delim) and b.open == "(" and _set_like(b.body)
+
+
 def _descend(n):
     if isinstance(n, Frac):
         return Frac(romanize(n.num), romanize(n.den))
     if isinstance(n, Sqrt):
         return Sqrt(romanize(n.body), romanize(n.index) if n.index else n.index)
     if isinstance(n, Script):
+        if _is_complement(n):   # 여집합 A^C: 밑과 C 모두 rm(대문자 집합 이름과 같은 규칙)
+            base = n.base if isinstance(n.base, Rm) else (Rm([n.base]) if isinstance(n.base, Var) else _descend(n.base))
+            return Script(base, None, [Rm([Var("C")])])
         base = n.base if n.base is None or isinstance(n.base, (Var, Rm)) else _descend(n.base)
         return Script(base, romanize(n.sub) if n.sub else n.sub, romanize(n.sup) if n.sup else n.sup)
     if isinstance(n, Group):

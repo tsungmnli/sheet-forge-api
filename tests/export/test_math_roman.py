@@ -18,7 +18,7 @@ CASES = [
     (r"6cm", "6 rm c m"),                                # 숫자 뒤 단위는 rm
     (r"3cm+x", "3 rm c m it + x"),
     (r"F(x)", "F (x)"),                                  # 함수 이름은 it
-    (r"A^{c}", "A ^{c}"),                                # 첨자 기반은 it
+    (r"A^{c}", "rm A it ^{rm C it}"),                  # 여집합 A^c: 밑과 C 모두 rm
     (r"\mathrm{AB}+x", "rm A B it + x"),                # 이미 rm이면 그대로
     # 2단계: 합동·프라임
     (r"\triangle ABE \equiv \triangle BCF", "rm TRIANGLE A B E EQUIV TRIANGLE B C F"),

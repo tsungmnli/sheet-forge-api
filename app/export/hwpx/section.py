@@ -447,7 +447,7 @@ class _Ctx:
 
         cap = para(t.caption) if t.caption else ""   # 표 제목이 문서 순서로 먼저라 수식 id도 먼저 받는다
         cells = [["".join(para(seg) for seg in _split_cell_lines(parts)) for parts in row] for row in t.rows]
-        return table_xml(TBL_ID_BASE + n, TBL_Z_BASE + n, t, cells, caption=cap)
+        return table_xml(TBL_ID_BASE + n, TBL_Z_BASE + n, t, cells, v_align=t.v_align, caption=cap)
 
     def title_table(self, t: TitlePart) -> str:
         n = self.n_tbl

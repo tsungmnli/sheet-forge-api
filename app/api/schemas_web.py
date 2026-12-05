@@ -226,6 +226,13 @@ class FigureAddIn(BaseModel):
     width_mm: float = Field(60, ge=5, le=400)
 
 
+class ChoiceSplitIn(BaseModel):
+    """그림 한 장을 선택지 그림으로 나눈다. boxes는 그림 안 비율 좌표 [x0,y0,x1,y1]이고 선택지 순서(①부터)다."""
+    model_config = ConfigDict(extra="forbid")
+    boxes: list[list[float]] = Field(min_length=2, max_length=10)
+    width_mm: float | None = Field(None, ge=5, le=400)   # 비우면 내보낼 때 두 칸에 맞는 폭
+
+
 class FigureCleanLevelIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     level: int = Field(ge=0, le=4)   # 0 = 원본, 1~4 = 정리 세기

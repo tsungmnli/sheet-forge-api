@@ -18,7 +18,7 @@ from ..problem_logic import check_math
 from ..schemas_misc import MathCheckOut
 from ..schemas_problem import (ERR_COMMON, ERR_LOCKED, ERR_WRITE, ETAG_HEADER, NeighborsOut, ProblemOut, _err,
                                ok)
-from ..schemas_web import (ContentPutIn, FigureAddIn, FigureCleanLevelIn, FigureEraseColorsIn, FigureRedrawIn,
+from ..schemas_web import (ChoiceSplitIn, ContentPutIn, FigureAddIn, FigureCleanLevelIn, FigureEraseColorsIn, FigureRedrawIn,
                            FigureRegionIn)
 from ..schemas_usage import RedrawPromptOut
 from ..settings import Settings
@@ -90,6 +90,22 @@ def delete_problem(pid: str, unpick: bool = False, owner: str = Depends(current_
 def add_figure(pid: str, body: FigureAddIn, response: Response, owner: str = Depends(current_user),
                session: Session = Depends(get_session)):
     return _with_etag(svc.add_figure(session, owner, pid, body.bbox, body.placement, body.width_mm), response)
+
+
+@router.put("/problems/{pid}/figures/{fid}/choice-split", response_model=ProblemOut, responses={**ok(), **ERR_WRITE})
+def split_figure_into_choices(pid: str, fid: str, body: ChoiceSplitIn, response: Response,
+                              owner: str = Depends(current_user), session: Session = Depends(get_session),
+                              store=Depends(get_store)):
+    """그림 한 장을 상자(비율 좌표, ①부터 순서) 여러 개로 잘라 선택지 그림으로 넣는다. AI를 부르지 않는다.
+    선택지 내용은 통째로 바뀌고, 원래 그림은 내보내기에서 빠진다."""
+    return _with_etag(svc.split_choices(session, store, owner, pid, fid, body.boxes, body.width_mm), response)
+
+
+@router.delete("/problems/{pid}/choice-split", response_model=ProblemOut, responses={**ok(), **ERR_WRITE})
+def clear_choice_split(pid: str, response: Response, owner: str = Depends(current_user),
+                       session: Session = Depends(get_session), store=Depends(get_store)):
+    """나누기를 푼다(잘린 선택지 그림을 지우고 원래 그림을 되살린다)."""
+    return _with_etag(svc.clear_choice_split(session, store, owner, pid), response)
 
 
 @router.put("/problems/{pid}/figures/{fid}/region", status_code=202, response_model=ProblemOut,

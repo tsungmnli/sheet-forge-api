@@ -23,6 +23,22 @@ MSG_EMPTY_MATH = "수식이 비어 있어요."
 MSG_MATH_NOTE = "이 수식은 한글에서 한 번 확인해 보면 좋아요."
 MSG_HWP_FIX = "한글에서 직접 고칠 수식으로 표시했어요. 내보낸 한글 파일에서 '수식 입력'을 찾아 고쳐 주세요."
 MSG_HWP_FIX_NOW_OK = "이 수식은 이제 한글 수식으로 바꿀 수 있어요. '한글에서 수정' 표시를 풀면 수식으로 내보내져요."
+MSG_BOGI_MISSING = "문장에 '<보기>'가 빠진 것 같아요. 상자를 가리키는 말이면 '에서' 앞에 <보기>를 넣어 주세요."
+_ORPHAN_BOGI = re.compile(r"(?:^|\s)에서\s*(?:옳|알맞|맞|틀|바르|해당|ㄱ)")
+_TOP_TEXT = re.compile(r"^stem/\d+/inlines/\d+$")   # 상자·표 안이 아닌 본문 문단의 조각
+
+
+def _bogi_missing(content: dict):
+    """<보기> 상자가 있는데 문장에 조사만 남은 곳(대하여 에서 옳은 …)이 있으면 그 자리의 경로. 문장에 '보기'가 이미 있으면 없다."""
+    if not any(isinstance(b, dict) and b.get("type") == "box" for b in content.get("stem") or []):
+        return None
+    texts = [(p, i.get("v") or "") for p, i in iter_stem_inlines(content) if _TOP_TEXT.match(p) and i.get("t") == "text"]
+    if any("보기" in v for _, v in texts):
+        return None
+    return next((p for p, v in texts if _ORPHAN_BOGI.search(v)), None)
+
+
+MSG_FIGURE_CHOICES = "선택지가 그림이에요. 그림을 고치거나 AI로 다시 그린 뒤에는 원본과 꼭 비교해 보세요. 그래프 모양이 달라지면 정답이 바뀔 수 있어요."
 MSG_HWP_FIX_TIP = "웹에서 고칠 수 없으면 '한글에서 수정'으로 표시하고 내보낸 뒤 한글에서 고칠 수 있어요."
 
 
@@ -43,7 +59,7 @@ def _bad(message: str) -> ApiError:
     return ApiError(422, "REQUEST_INVALID", message)
 
 
-def normalize_content(content_in: ContentIn, stored_figures: list | None = None) -> dict:
+def normalize_content(content_in: ContentIn, stored_figures: list | None = None, stored_refs=()) -> dict:
     """요청의 content를 검증하고 기본값을 채운다. 그림은 서버가 관리하므로 stored_figures와 병합한다."""
     c = content_in.model_dump(exclude_none=True)
     c.setdefault("stem", [])
@@ -54,7 +70,7 @@ def normalize_content(content_in: ContentIn, stored_figures: list | None = None)
     if len(c["stem"]) > MAX_STEM_BLOCKS or len(c["choices"]["items"]) > MAX_CHOICES:
         raise _bad("문단이나 선택지가 너무 많아요.")
     c["stem"] = [normalize_block(b, _bad) for b in c["stem"]]   # 상자·표는 저장 모양으로 맞추고 모양을 검사한다
-    valid_refs = set()
+    valid_refs = set(stored_refs)   # 선택지 그림 나누기로 만든 그림 ref
     for f in stored_figures or []:
         valid_refs.update(v for v in (f.get("id"), f.get("raw_ref"), f.get("clean_ref")) if v)
     n = 0
@@ -73,6 +89,14 @@ def normalize_content(content_in: ContentIn, stored_figures: list | None = None)
                 raise _bad("수식이 너무 길어요.")
         elif inl.get("ref") is not None and inl["ref"] not in valid_refs:
             raise ApiError(422, "FIGURE_REF_INVALID")
+        if t == "image":
+            inl.pop("url", None)   # 보여 주기용 값이라 저장하지 않는다
+            inl.pop("rect", None)
+            if inl.get("fig") is not None:   # 상자 조각: 나눈 그림과 그 상자 번호여야 한다
+                boxes = next(((f.get("choice_split") or {}).get("boxes") for f in stored_figures or []
+                              if f.get("id") == inl["fig"] and isinstance(f.get("choice_split"), dict)), None)
+                if not isinstance(inl.get("box"), int) or not boxes or not 0 <= inl["box"] < len(boxes):
+                    raise ApiError(422, "FIGURE_REF_INVALID")
     if n > MAX_INLINES:
         raise _bad("한 문제에 넣을 수 있는 조각 수를 넘었어요.")
     c["figures"] = merge_figures(c["figures"], stored_figures or [])
@@ -181,8 +205,9 @@ def unsupported_reason(r) -> str:
     return r.error or ""
 
 
-def analyze(content: dict):
-    """(hints, blockers, has_content). hints는 저장하지 않고 읽을 때마다 계산한다."""
+def analyze(content: dict, meta: dict | None = None):
+    """(hints, blockers, has_content). hints는 저장하지 않고 읽을 때마다 계산한다.
+    meta는 읽기 결과의 ocr_meta(없어도 된다). 선택지가 그림으로 읽힌 문제를 알리는 데 쓴다."""
     hints, blockers, has = [], [], False
     for path, inl in iter_inlines(content):
         t = inl.get("t")
@@ -211,8 +236,14 @@ def analyze(content: dict):
         conf = inl.get("conf")
         if isinstance(conf, (int, float)) and not isinstance(conf, bool) and conf < LOW_CONF:
             hints.append({"path": path, "kind": "low_confidence"})
+    bogi = _bogi_missing(content)
+    if bogi:
+        hints.append({"path": bogi, "kind": "bogi_missing", "message": MSG_BOGI_MISSING})
     if content.get("figures"):
         has = True
+        # 선택지가 그림이면 choices가 비고 그림이 하나로 들어온다. 선택지를 직접 채웠거나 그림을 지웠으면 알리지 않는다
+        if (meta or {}).get("unsupported_block") == "figure_choices" and not any((content.get("choices") or {}).get("items") or []):
+            hints.append({"path": "", "kind": "figure_choices", "message": MSG_FIGURE_CHOICES})
     return hints, blockers, has
 
 

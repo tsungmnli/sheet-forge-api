@@ -28,6 +28,15 @@ class FiguresFromReadTest(unittest.TestCase):
         self.assertEqual(out[0]["bbox"], [0.0, 0.0, 1.0, 1.0])
         self.assertEqual(out[0]["placement"], "after_stem")
 
+    def test_pads_only_the_choices_figure(self):
+        raw = [{"box_2d": [100, 200, 300, 800]}, {"box_2d": [450, 0, 900, 800]}]
+        main, choices = figures_from_read(raw, "figure_choices")
+        self.assertEqual(main["bbox"], [0.2, 0.1, 0.8, 0.3])
+        for got, want in zip(choices["bbox"], [0.0, 0.425, 0.81, 0.91]):
+            self.assertAlmostEqual(got, want)
+        self.assertEqual((main["width_mm"], choices["width_mm"]), (FIGURE_WIDTH_MM, 85.0))
+        self.assertEqual(figures_from_read(raw)[1]["bbox"], [0.0, 0.45, 0.8, 0.9])
+
     def test_empty(self):
         self.assertEqual(figures_from_read(None), [])
         self.assertEqual(figures_from_read([]), [])
