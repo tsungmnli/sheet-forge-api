@@ -19,7 +19,7 @@ def _norm(s) -> str:
 
 def _tok(inl: dict):
     t = inl.get("t")
-    return (t, _norm(inl.get("v") if t == "text" else inl.get("latex")))
+    return (t, _norm(inl.get("v") if t in ("text", "blank") else inl.get("latex")))
 
 
 def _stem_tokens(content: dict) -> list:

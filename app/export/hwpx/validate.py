@@ -173,6 +173,18 @@ def validate_package(data: bytes) -> list:
     for pr in head.iter(f"{{{HH}}}paraPr"):
         if pr.get("tabPrIDRef") not in tab_ids:
             problems.append(f"paraPr {pr.get('id')}의 tabPrIDRef={pr.get('tabPrIDRef')} 없음")
+    # 목록 번호: numberings itemCnt, 번호 정의 id 고유, 문단 모양이 잇는 번호 정의 존재
+    num_ids = ids_of("numbering")
+    for c in head.iter(f"{{{HH}}}numberings"):
+        real = len(c.findall(f"{{{HH}}}numbering"))
+        if int(c.get("itemCnt")) != real:
+            problems.append(f"numberings itemCnt={c.get('itemCnt')} 실제={real}")
+    if len(num_ids) != len(set(num_ids)):
+        problems.append("numbering id 중복")
+    for pr in head.iter(f"{{{HH}}}paraPr"):
+        hd = pr.find(f"{{{HH}}}heading")
+        if hd is not None and hd.get("type") == "NUMBER" and hd.get("idRef") not in set(num_ids):
+            problems.append(f"paraPr {pr.get('id')}의 번호 정의 idRef={hd.get('idRef')} 없음")
     # manifest ↔ 파일 일치
     hpf = xml_docs.get("Contents/content.hpf")
     names = {i.filename for i in infos}

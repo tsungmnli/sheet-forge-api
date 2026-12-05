@@ -2,8 +2,8 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from .builders import (Equation, ParagraphSpec, Picture, TablePart, TitlePart, blank_paragraph, build_problem_paragraphs,
-                       clean_text, is_essay, title_box_spec)
+from .builders import (BLANK_FONT_RATIO, BlankPart, BoxPart, Equation, ParagraphSpec, Picture, TablePart, TitlePart,
+                       blank_paragraph, build_problem_paragraphs, clean_text, is_essay, title_box_spec)
 from .errors import EmptyExportError, MissingNumberError, UnconfirmedProblemError
 from .header_patch import patch_header
 from .layout import LayoutContext, plan_layout
@@ -71,6 +71,35 @@ def _source_text(problem: dict) -> str:
     return n
 
 
+def _iter_blanks(parts):
+    """문단 조각 목록(상자 줄·표 칸·표 제목 포함)에서 빈칸 네모를 문서 순서대로 낸다."""
+    for p in parts or []:
+        if isinstance(p, BlankPart):
+            yield p
+        elif isinstance(p, BoxPart):
+            for ln in p.lines or []:
+                yield from _iter_blanks(ln)
+        elif isinstance(p, TablePart):
+            for row in p.rows or []:
+                for cell in row:
+                    if isinstance(cell, list):
+                        yield from _iter_blanks(cell)
+            if isinstance(p.caption, list):
+                yield from _iter_blanks(p.caption)
+
+
+def _assign_blanks(reg: StyleRegistry, layout: LayoutContext, specs: list) -> None:
+    """빈칸 네모의 글자(본문 × BLANK_FONT_RATIO, 10 단위로 반올림)와 가운데 정렬 문단 모양을 정한다. 빈칸이 없으면 아무것도 추가하지 않는다."""
+    blanks = [b for s in specs for b in _iter_blanks(s.parts)]
+    if not blanks:
+        return
+    h = round(layout.font_hwp * BLANK_FONT_RATIO / 10) * 10
+    char = reg.char(h)
+    para = reg.para(ParaKey("CENTER", False, False, line_spacing=100))
+    for b in blanks:
+        b.char_pr, b.para_pr, b.char_h = char, para, h
+
+
 def _para_id(reg: StyleRegistry, layout: LayoutContext, s: ParagraphSpec) -> int:
     gap = round(layout.font_hwp * s.gap_em) if s.gap_em else 0   # 소문항 안 표·상자·이어지는 글 위 간격
     if s.role == "table":  # 표: 칸 안 문단은 가운데 정렬, 표를 담는 문단도 가운데 정렬
@@ -100,13 +129,13 @@ def _para_id(reg: StyleRegistry, layout: LayoutContext, s: ParagraphSpec) -> int
     if s.role == "choice":  # 선택지 행: 왼쪽 정렬 + 열 균등 탭 정지 [설계 7장]
         tab = reg.tab(layout.col_w, s.tab_cols) if s.tab_cols > 1 else 0
         return reg.para(ParaKey("LEFT", s.keep_with_next, s.keep_lines, tab))
-    return reg.para(ParaKey(layout.align, s.keep_with_next, s.keep_lines, 0, 0, gap))
+    return reg.para(ParaKey(layout.align, s.keep_with_next, s.keep_lines, 0, 0, gap, s.list_kind, s.list_group))
 
 
 def _number_inline(ps: list) -> list:
     """번호 문단을 첫 본문 문단 앞에 붙여 같은 줄로 만든다(03. 다음 중…).
     첫 블록이 본문 문단이 아니면(상자·표·소문항·빈 문단) 번호를 따로 한 줄에 둔다."""
-    if len(ps) < 2 or ps[1].role != "body" or not ps[1].parts:
+    if len(ps) < 2 or ps[1].role != "body" or not ps[1].parts or ps[1].list_kind:   # 목록 첫 항목은 번호를 따로 둔다
         return ps
     num = "".join(p for p in ps[0].parts if isinstance(p, str)) + " "
     first = ps[1]
@@ -218,6 +247,7 @@ def export_hwpx(req: ExportRequest) -> ExportResult:
                    f"equation.size_mode='{preset.equation.size_mode}'는 아직 지원하지 않아 'auto'로 처리함(설계 10장 확장점)")
     # 스타일 ID 할당(첫 사용 순서)
     reg = StyleRegistry(header, layout.line_spacing_pct)
+    _assign_blanks(reg, layout, specs)
     paragraphs = [(_para_id(reg, layout, s), s.parts) for s in specs]
     footer = None   # "- 1 -"은 쪽 번호 ctrl로, "1 / 5"·상자는 꼬리말로 넣는다
     if layout.page_number and layout.page_number_style == "box":   # 샘플 꼬리말: 줄간격은 본문 설정과 무관한 고정값
@@ -250,7 +280,7 @@ def export_hwpx(req: ExportRequest) -> ExportResult:
     names = ", ".join(f"'{f}'" for f in dict.fromkeys(fonts))   # 겹치는 이름은 한 번만
     report.add("FONT_NOT_VERIFIED", "info", f"글꼴 {names}이(가) 사용자 PC에 있는지 알 수 없음")
     report.stats.update({"problems": emitted, "figures": len(pics), "paragraphs": len(specs), "text_paragraphs": n_text,
-                         "new_para_pr": len(reg.new_para_xml),
+                         "new_para_pr": len(reg.new_para_xml), "list_numberings": len(reg.new_numbering_xml),
                          "equations": n_eq, "equations_wrapped": n_wrapped,
                          "boxes": sum(1 for s in specs if s.role == "box"),
                          "tables": sum(1 for s in specs if s.role == "table"),

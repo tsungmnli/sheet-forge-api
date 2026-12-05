@@ -11,6 +11,7 @@ from pathlib import Path
 from ...export.math import vocab as V
 from .. import meter
 from ..ports import LlmLimits
+from .blanks import fix_blanks
 from .repair import normalize_read
 from ...table_merges import clean_merges, clean_shade
 from .schemas import READ_SCHEMA
@@ -18,7 +19,7 @@ from .segment import shrink_for_segment
 
 log = logging.getLogger("sheet_forge.recognition")
 
-PROMPT_VERSION = "read_v22"
+PROMPT_VERSION = "read_v24"
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / (PROMPT_VERSION + ".md")
 READ_LONG_SIDE = 1000       # 설계 6.1: 크롭을 긴 변 약 1,000px로(작으면 확대하지 않는다)
 DEFAULT_MAX_OUTPUT = 4096   # 설계는 약 2,000. 추론 설정(B5-3b)이 정해지기 전이라 넉넉히 둔다
@@ -66,9 +67,15 @@ def _inlines(v):
         raise ReadParseError("bad_shape")
     out = []
     for it in v:
-        if not isinstance(it, dict) or it.get("t") not in ("text", "math"):
+        if not isinstance(it, dict) or it.get("t") not in ("text", "math", "blank"):
             raise ReadParseError("bad_shape")
-        if it["t"] == "text":
+        if it["t"] == "blank":
+            val = it.get("v")
+            if not isinstance(val, str):
+                raise ReadParseError("bad_shape")
+            if val.strip():   # 이름 없는 빈칸 조각은 버린다
+                out.append({"t": "blank", "v": val.strip(), "latex": None})
+        elif it["t"] == "text":
             val = "" if it.get("v") is None else it["v"]
             if not isinstance(val, str):
                 raise ReadParseError("bad_shape")
@@ -77,7 +84,7 @@ def _inlines(v):
             if not isinstance(it.get("latex"), str):
                 raise ReadParseError("bad_shape")
             out.append({"t": "math", "v": None, "latex": it["latex"]})
-    return out
+    return fix_blanks(out)
 
 
 def _paragraphs(v):

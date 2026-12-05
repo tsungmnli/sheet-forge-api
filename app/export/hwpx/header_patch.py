@@ -80,6 +80,14 @@ def patch_header(header_xml: str, layout: LayoutContext, font_name: str, registr
         cnt = int(pm.group(1)) + len(new)
         xml = xml.replace(pm.group(0), f'<hh:paraProperties itemCnt="{cnt}">', 1)
         xml = xml.replace("</hh:paraProperties>", "".join(new) + "</hh:paraProperties>", 1)
+    # 3-1) 목록 번호 정의 추가 + itemCnt 갱신 (목록마다 처음부터 다시 세는 새 정의)
+    nums = registry.new_numbering_xml
+    if nums:
+        nm = re.search(r'<hh:numberings itemCnt="(\d+)">', xml)
+        if not nm or "</hh:numberings>" not in xml:
+            raise TemplateError("numberings를 찾지 못함")
+        xml = xml.replace(nm.group(0), f'<hh:numberings itemCnt="{int(nm.group(1)) + len(nums)}">', 1)
+        xml = xml.replace("</hh:numberings>", "".join(nums) + "</hh:numberings>", 1)
     # 4) tabPr 추가 + itemCnt 갱신 [검증 4.7.1]
     tabs = registry.new_tab_xml
     if tabs:

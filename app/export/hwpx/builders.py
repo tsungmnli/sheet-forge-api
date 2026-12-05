@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from ..math.convert import convert
 from ..math.split import split_hangul
 from .images import load_image
+from .list_marker import detect_list_item, resolve_lists
 from .preset import mm_to_hwp
 from .report import ExportReport
 from ...sub_questions import SUB_HEAD as _SUB_HEAD, split_sub_questions
@@ -36,6 +37,25 @@ class Picture:
     bin_id: int = 0
     org_w: int = 0
     org_h: int = 0
+
+
+# 빈칸 네모((가) 등): 글자 크기는 본문의 80%, 크기 비율·최소 너비는 anticipate.hwpx 샘플(9pt 글자 · 높이 1009 · 너비 4238)을 따른다.
+BLANK_FONT_RATIO = 0.8
+BLANK_H_RATIO = 1009 / 900     # 네모 높이 / 글자 크기
+BLANK_MIN_W = 4238             # 네모 최소 너비(HWPUNIT, 약 15mm)
+BLANK_TEXT_MARGIN = 283        # 네모 안쪽 좌우 여백(샘플 textMargin)
+BLANK_MIN_EM, BLANK_PAD_EM = 3.7, 0.6
+
+
+@dataclass
+class BlankPart:
+    """문단 안의 빈칸 네모 조각(글자처럼 취급하는 사각형 hp:rect). char_pr·para_pr·char_h는 내보낼 때 정한다.
+    width_em은 줄·열 폭 추정용(본문 글자 크기 기준)이다."""
+    text: str
+    width_em: float = BLANK_MIN_EM
+    char_pr: int = 0
+    para_pr: int = 0
+    char_h: int = 0
 
 
 @dataclass
@@ -94,6 +114,14 @@ class TablePart:
         return sum(self.row_h)
 
 
+class LineBreak:
+    """문단 안의 강제 줄바꿈(Shift+Enter). 한글에서는 <hp:lineBreak/>로 방출한다 [sample.hwpx]."""
+    __slots__ = ()
+
+
+LINE_BREAK = LineBreak()
+
+
 class Tab:
     """선택지 사이의 탭. 폭은 한글이 다시 계산하므로 width=0으로 방출한다 [검증 4.7.1]."""
     __slots__ = ()
@@ -113,6 +141,10 @@ class ParagraphSpec:
     problem_id: str | None = None
     tab_cols: int = 0   # 선택지 행의 열 수(탭 정지 계산용). 0이면 해당 없음
     gap_em: float = 0.0  # 문단 위 간격(글자 크기 배수). 소문항 안의 표·상자·이어지는 문단에 쓴다
+    list_kind: str = ""   # 목록 번호 종류(list_marker). 확정된 목록 문단만 값이 있다: 번호는 한글 문단 번호가 붙인다
+    list_value: int = 0   # 후보일 때 원래 표식의 번호(1, 2, 3…) — resolve_lists가 순서를 확인한다
+    list_group: str = ""  # 같은 목록(처음부터 다시 세는 단위)의 이름. 문항 id:순번
+    list_parts: list | None = None  # 후보일 때 표식을 뺀 조각(확정되면 parts가 된다)
 
     @property
     def text(self) -> str:
@@ -162,7 +194,21 @@ def _math_part(il: dict, pid, where: str, report: ExportReport, max_em: float):
                     max(res.line_widths_em) if res.line_widths_em else res.est_width_em)
 
 
-def _paragraph_parts(inlines: list, pid, report: ExportReport, max_em: float, path: str = "stem") -> list:
+def _drop_edge_breaks(out: list) -> list:
+    """문단 처음·끝의 줄바꿈과 겹친 줄바꿈은 버린다."""
+    res: list = []
+    for x in out:
+        if x is LINE_BREAK and (not res or res[-1] is LINE_BREAK):
+            continue
+        res.append(x)
+    while res and res[-1] is LINE_BREAK:
+        res.pop()
+    return res
+
+
+def _paragraph_parts(inlines: list, pid, report: ExportReport, max_em: float, path: str = "stem",
+                     keep_breaks: bool = False) -> list:
+    """keep_breaks가 True이면 글 안의 줄바꿈(\\n)을 LINE_BREAK 조각으로 둔다(본문 문단 전용). 아니면 공백으로 바꾼다."""
     out: list = []
 
     def add(x):
@@ -177,7 +223,17 @@ def _paragraph_parts(inlines: list, pid, report: ExportReport, max_em: float, pa
         if t == "text":
             if any(il.get(k) for k in ("bold", "underline", "fmt", "format")):
                 report.add("TEXT_FORMAT_IGNORED", "info", "굵게·밑줄 서식을 무시함", pid, where)
-            add(clean_text(str(il.get("v", ""))))
+            raw = str(il.get("v", ""))
+            if keep_breaks and ("\n" in raw or "\r" in raw):
+                segs = re.split(r"\r\n|\r|\n", raw)
+                for k, seg in enumerate(segs):
+                    if k:
+                        out.append(LINE_BREAK)
+                    # 줄바꿈 둘레의 공백은 지운다(줄 끝·줄 머리 공백)
+                    seg = seg.rstrip() if k == 0 else seg.lstrip() if k == len(segs) - 1 else seg.strip()
+                    add(clean_text(seg))
+            else:
+                add(clean_text(raw))
         elif t == "math":
             # 최상위 한글은 수식에서 떼어 글자로 낸다(수식 안 한글은 작게 그려진다). 한글에서 고칠 표시(hwp_fix)는 그대로 둔다.
             pieces = [("math", "")] if il.get("hwp_fix") else split_hangul(str(il.get("latex", "")))
@@ -189,9 +245,13 @@ def _paragraph_parts(inlines: list, pid, report: ExportReport, max_em: float, pa
                         add(clean_text(s))
                     else:
                         add(_math_part({**il, "latex": s, "breaks": None}, pid, where, report, max_em))
+        elif t == "blank":
+            v = clean_text(str(il.get("v", ""))).strip()
+            if v:
+                out.append(BlankPart(v, max(BLANK_MIN_EM, _text_em(v) * BLANK_FONT_RATIO + BLANK_PAD_EM)))
         else:
             report.add("NOT_IMPLEMENTED", "warn", f"inline 종류 '{t}'는 아직 지원하지 않아 제외함", pid, where)
-    return out
+    return _drop_edge_breaks(out) if keep_breaks else out
 
 
 # ---------------------------------------------------------------- 선택지 [설계 9장, 검증 4.7.1]
@@ -223,6 +283,8 @@ def item_width(parts: list, font_hwp: int, eq_hwp: int | None = None) -> float:
             extra += EQ_OUT_MARGIN
         elif isinstance(p, Picture):
             extra += p.width
+        elif isinstance(p, BlankPart):
+            em += p.width_em
     return em * font_hwp + eq_em * eq_hwp + extra
 
 
@@ -413,9 +475,17 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
             continue
         is_sub_block = block.get("type") == "sub"   # 소문항 블록: 문단 위에 간격. 옛 문단은 머리(1-1. (2))를 보고 판정한다
         for si, inl in enumerate(split_sub_questions(block.get("inlines"))):
-            parts = _paragraph_parts(inl, pid, report, max_em, f"stem[{bi}]" + (f".{si}" if si else ""))
-            role = "sub" if is_sub_block or _is_sub_head(parts) else "body"
+            cand = None if is_sub_block else detect_list_item(inl)   # 목록 표식 후보(확정은 resolve_lists)
+            parts = _paragraph_parts(cand.inlines if cand else inl, pid, report, max_em,
+                                     f"stem[{bi}]" + (f".{si}" if si else ""), keep_breaks=True)
+            role = "body" if cand else "sub" if is_sub_block or _is_sub_head(parts) else "body"
+            list_parts = None
+            if cand:   # 목록이 아니면 표식을 글자로 되돌린다(번호 표식은 수식으로 내지 않는다)
+                list_parts = parts
+                parts = [cand.prefix + parts[0], *parts[1:]] if parts and isinstance(parts[0], str) else [cand.prefix, *parts]
             spec = ParagraphSpec(parts, role=role, problem_id=pid)
+            if cand:
+                spec.list_kind, spec.list_value, spec.list_parts = cand.kind, cand.value, list_parts
             if role == "sub":
                 if len(specs) > 1:   # 소문항 앞 빈 줄(문항 사이 빈 줄과 같은 방식). 번호 문단 바로 뒤 첫 소문항에는 넣지 않는다
                     for _ in range(sub_blank_lines):
@@ -427,6 +497,7 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
                 spec.gap_em = INNER_GAP_EM   # 소문항 안에서 표·상자 뒤에 이어지는 글
             after_obj = False
             specs.append(spec)
+    resolve_lists(specs, pid)   # 이어진 (i) (ii)… 1. 2.… 가. 나.…를 한글 문단 번호로(후보 한 개짜리·순서가 어긋난 것은 글자 그대로)
     specs.extend(ParagraphSpec([p], role="figure", problem_id=pid) for p in figs["after_stem"])
     items = [it for it in (content.get("choices") or {}).get("items") or [] if it]
     if items:

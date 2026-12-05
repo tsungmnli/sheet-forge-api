@@ -9,7 +9,8 @@ from ..core.errors import ApiError
 from .schemas_content import ContentIn
 from .stem_blocks import iter_stem_inlines, normalize_block, stem_groups
 
-INLINE_TYPES = ("text", "math", "image")
+INLINE_TYPES = ("text", "math", "image", "blank")
+MAX_BLANK = 20                 # 빈칸 이름((가) 등) 최대 길이
 PLACEMENTS = ("after_stem", "after_choices")
 LOW_CONF = 0.7                 # 이보다 낮은 인식 신뢰도는 "여기부터 보세요"로 알린다
 MAX_STEM_BLOCKS = 50
@@ -87,6 +88,10 @@ def normalize_content(content_in: ContentIn, stored_figures: list | None = None,
             latex = inl.setdefault("latex", "")
             if not isinstance(latex, str) or len(latex) > MAX_LATEX:
                 raise _bad("수식이 너무 길어요.")
+        elif t == "blank":
+            v = inl.setdefault("v", "")
+            if not isinstance(v, str) or len(v) > MAX_BLANK:
+                raise _bad("빈칸 이름이 너무 길어요.")
         elif inl.get("ref") is not None and inl["ref"] not in valid_refs:
             raise ApiError(422, "FIGURE_REF_INVALID")
         if t == "image":
@@ -150,6 +155,8 @@ def preview(content: dict, limit: int = 100) -> str:
                 parts.append(inl.get("v") or "")
             elif t == "math":
                 parts.append(inl.get("latex") or "")
+            elif t == "blank":
+                parts.append(f"[{(inl.get('v') or '').strip()}]")
         parts.append(sep)
     s = " ".join("".join(parts).split())
     return s if len(s) <= limit else s[:limit].rstrip() + "…"
@@ -178,6 +185,11 @@ def preview_tex(content: dict, limit: int = 100) -> str:
                     break
                 out.append("$" + latex + "$")
                 n += len(latex)
+            elif t == "blank":
+                v = (inl.get("v") or "").strip()
+                if v:
+                    out.append(f"[{v}]")
+                    n += len(v) + 2
         if cut:
             break
         out.append(" ")
@@ -192,6 +204,8 @@ def search_text(content: dict, limit: int = 20000) -> str:
             parts.append(inl.get("v") or "")
         elif inl.get("t") == "math":
             parts.append(inl.get("latex") or "")
+        elif inl.get("t") == "blank":
+            parts.append(inl.get("v") or "")
     return " ".join(" ".join(parts).split())[:limit]
 
 
@@ -214,6 +228,8 @@ def analyze(content: dict, meta: dict | None = None):
         if t == "text":
             has = has or bool((inl.get("v") or "").strip())
         elif t == "image":
+            has = True
+        elif t == "blank":
             has = True
         elif t == "math":
             latex = inl.get("latex") or ""

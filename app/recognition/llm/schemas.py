@@ -16,7 +16,7 @@ SEGMENT_SCHEMA = {
 
 # 읽기 출력(설계 6.3). 조각의 text는 v만, math는 latex만 채우고 나머지는 null.
 _INLINE = {"type": "object",
-           "properties": {"t": {"type": "string", "enum": ["text", "math"]},
+           "properties": {"t": {"type": "string", "enum": ["text", "math", "blank"]},
                           "v": {"type": "string", "nullable": True},
                           "latex": {"type": "string", "nullable": True}},
            "required": ["t", "v", "latex"]}

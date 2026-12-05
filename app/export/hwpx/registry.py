@@ -7,6 +7,7 @@ import re
 from typing import NamedTuple
 
 from .errors import TemplateError
+from .numbering import numbering_xml
 
 
 class ParaKey(NamedTuple):
@@ -16,6 +17,8 @@ class ParaKey(NamedTuple):
     tab_pr_id: int = 0    # M3 이전에는 템플릿의 기본 tabPr 0
     line_spacing: int = 0  # 0이면 문서 기본 줄 간격, 아니면 이 값(%)으로 고정(머리말처럼 본문 설정과 무관해야 하는 곳)
     space_before: int = 0  # 문단 위 간격(HWPUNIT). 0이면 없음. 소문항 사이 간격에 쓴다
+    num_kind: str = ""    # 목록 번호 종류(numbering.LIST_KINDS). 빈 문자열이면 번호 없음
+    num_group: str = ""   # 같은 목록 이름. 목록마다 새 번호 정의를 쓰므로 번호가 처음부터 다시 센다
 
 
 class TabKey(NamedTuple):
@@ -28,6 +31,8 @@ _BORDER_ID_RE = re.compile(r'<hh:borderFill id="(\d+)"')
 _CHAR_ID_RE = re.compile(r'<hh:charPr id="(\d+)"')
 _PARA0_RE = re.compile(r'<hh:paraPr id="0" .*?</hh:paraPr>', re.S)
 _PARA_ID_RE = re.compile(r'<hh:paraPr id="(\d+)"')
+_NUM_ID_RE = re.compile(r'<hh:numbering id="(\d+)"')
+_HEADING_NONE = '<hh:heading type="NONE" idRef="0" level="0"/>'
 
 
 def read_base_para(header_xml: str) -> str:
@@ -44,6 +49,11 @@ def next_para_id(header_xml: str) -> int:
     return max(ids) + 1  # 개수를 하드코딩하지 않고 템플릿에서 읽는다
 
 
+def next_numbering_id(header_xml: str) -> int:
+    ids = [int(x) for x in _NUM_ID_RE.findall(header_xml)]
+    return max(ids) + 1 if ids else 1
+
+
 def _sub1(pattern: str, repl: str, text: str, count: int = 1) -> str:
     new, n = re.subn(pattern, repl, text, count=0 if count == 0 else count)
     if n == 0 or (count == 0 and n != 2):
@@ -51,7 +61,7 @@ def _sub1(pattern: str, repl: str, text: str, count: int = 1) -> str:
     return new
 
 
-def make_para_pr(base: str, pid: int, key: ParaKey, line_spacing_pct: int) -> str:
+def make_para_pr(base: str, pid: int, key: ParaKey, line_spacing_pct: int, num_id: int = 0) -> str:
     """paraPr id=0을 복사해 id·정렬·keep·줄 간격·탭만 바꾼다 [검증 4.5, 4.10]."""
     x = base.replace('<hh:paraPr id="0"', f'<hh:paraPr id="{pid}"', 1)
     x = _sub1(r'tabPrIDRef="\d+"', f'tabPrIDRef="{key.tab_pr_id}"', x)
@@ -66,6 +76,10 @@ def make_para_pr(base: str, pid: int, key: ParaKey, line_spacing_pct: int) -> st
         x, n = re.subn(r'(<hc:prev value=")\d+(")', rf'\g<1>{key.space_before}\2', x)
         if n != 2:
             raise TemplateError("paraPr의 prev 두 곳을 찾지 못함")
+    if num_id:   # 목록 번호: 문단 번호 정의를 잇는다. 들여쓰기·왼쪽 여백은 0 그대로(내어쓰기는 번호 정의의 autoIndent가 한다)
+        if _HEADING_NONE not in x:
+            raise TemplateError("paraPr의 heading(NONE)을 찾지 못함")
+        x = x.replace(_HEADING_NONE, f'<hh:heading type="NUMBER" idRef="{num_id}" level="0"/>', 1)
     return x
 
 
@@ -91,6 +105,9 @@ class StyleRegistry:
         if not cids:
             raise TemplateError("header.xml에 charPr가 없음")
         self._first_char_id = max(cids) + 1
+        self._first_num_id = next_numbering_id(header_xml)
+        self._num_ids: dict = {}   # (종류, 목록 이름) → hh:numbering id. 목록마다 새로 만든다
+        self._num_xml: list = []
         self._char_ids: dict = {}   # (글자 높이 HWPUNIT, 글꼴 이름 또는 None=본문 글꼴) → charPr id
 
     def _border(self, kind: str) -> int:
@@ -174,12 +191,26 @@ class StyleRegistry:
     def new_tab_xml(self) -> list:
         return list(self._tab_xml)
 
+    def numbering(self, kind: str, group: str) -> int:
+        """목록 하나(group)에 쓸 번호 정의 id. 처음 쓸 때 새 정의(start=1)를 만든다."""
+        k = (kind, group)
+        if k not in self._num_ids:
+            nid = self._first_num_id + len(self._num_ids)
+            self._num_ids[k] = nid
+            self._num_xml.append(numbering_xml(nid, kind))
+        return self._num_ids[k]
+
     def para(self, key: ParaKey) -> int:
         if key not in self._ids:
             pid = self._first_id + len(self._ids)
             self._ids[key] = pid
-            self._xml.append(make_para_pr(self._base, pid, key, key.line_spacing or self._line_spacing))
+            num_id = self.numbering(key.num_kind, key.num_group) if key.num_kind else 0
+            self._xml.append(make_para_pr(self._base, pid, key, key.line_spacing or self._line_spacing, num_id))
         return self._ids[key]
+
+    @property
+    def new_numbering_xml(self) -> list:
+        return list(self._num_xml)
 
     @property
     def new_para_xml(self) -> list:

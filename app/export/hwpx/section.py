@@ -5,10 +5,12 @@ from xml.sax.saxutils import escape
 
 from .errors import TemplateError
 from .box_geometry import text_em
-from .builders import LINE_SEP, BoxPart, Picture, Tab, TablePart, TitlePart
+from .builders import (BLANK_H_RATIO, BLANK_MIN_W, BLANK_TEXT_MARGIN, LINE_SEP, BlankPart, BoxPart, LineBreak, Picture, Tab,
+                       TablePart, TitlePart)
 from .layout import LayoutContext
 
 PARA_ID_BASE = 2_147_483_648  # 문단 id는 카운터로 고유값 부여
+LINEBREAK_XML = '<hp:lineBreak/>'
 TAB_XML = '<hp:tab width="0" leader="0" type="1"/>'  # 폭은 한글이 다시 계산 [검증 t11a]
 PIC_ID_BASE = 1_500_000_000  # 그림 id·instid 카운터
 PIC_Z_BASE = 50_000           # 그림 zOrder(수식 zOrder 0~와 겹치지 않게)
@@ -17,6 +19,8 @@ BOX_Z_BASE = 70_000           # 묶음 개체 zOrder
 BOX_PARA_BASE = 3_000_000_000  # 상자 안 문단 id(본문 문단 id 2^31~ 와 겹치지 않게)
 TBL_ID_BASE = 1_800_000_000   # 표 id
 TBL_Z_BASE = 80_000           # 표 zOrder
+BLANK_ID_BASE = 1_900_000_000  # 빈칸 네모 id·instid 카운터
+BLANK_Z_BASE = 90_000          # 빈칸 네모 zOrder
 BOX_UNIT = 8504               # 샘플 글상자의 orgSz(정사각). 실제 크기는 scaMatrix 배율로 정한다
 EQ_ID_BASE = 1_000_000_000    # 수식 id·zOrder도 카운터로 고유값 부여 [검증 t5: 0이어도 열리지만 고유값 권장]
 
@@ -309,6 +313,41 @@ def _rect_xml(inst: int, x: int, y: int, w: int, h: int, solid: bool, last_w: in
             f'<hc:pt3 x="0" y="{BOX_UNIT}"/></hp:rect>')
 
 
+def blank_size(b: BlankPart) -> tuple:
+    """빈칸 네모 (너비, 높이) HWPUNIT. 너비는 글자 폭 + 안쪽 여백, 최소 BLANK_MIN_W."""
+    w = max(BLANK_MIN_W, round(text_em(b.text) * b.char_h) + 2 * BLANK_TEXT_MARGIN + 200)
+    return w, round(b.char_h * BLANK_H_RATIO)
+
+
+def blank_xml(rect_id: int, z_order: int, w: int, h: int, para: str) -> str:
+    """글자처럼 취급하는 단독 사각형(hp:rect treatAsChar=1) 안에 가운데 정렬 글자. anticipate.hwpx의 (가) 네모 모양을 따른다."""
+    ident = 'e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"'
+    return (f'<hp:rect id="{rect_id}" zOrder="{z_order}" numberingType="PICTURE" textWrap="IN_FRONT_OF_TEXT" '
+            f'textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="{rect_id}" ratio="0">'
+            f'<hp:offset x="0" y="0"/><hp:orgSz width="{BOX_UNIT}" height="{BOX_UNIT}"/><hp:curSz width="{w}" height="{h}"/>'
+            '<hp:flip horizontal="0" vertical="0"/>'
+            f'<hp:rotationInfo angle="0" centerX="{w // 2}" centerY="{h // 2}" rotateimage="1"/>'
+            f'<hp:renderingInfo><hc:transMatrix {ident}/>'
+            f'<hc:scaMatrix e1="{_f(w / BOX_UNIT)}" e2="0" e3="0" e4="0" e5="{_f(h / BOX_UNIT)}" e6="0"/>'
+            f'<hc:rotMatrix {ident}/></hp:renderingInfo>'
+            '<hp:lineShape color="#000000" width="33" style="SOLID" endCap="FLAT" headStyle="NORMAL" tailStyle="NORMAL" '
+            'headfill="1" tailfill="1" headSz="MEDIUM_MEDIUM" tailSz="MEDIUM_MEDIUM" outlineStyle="NORMAL" alpha="0"/>'
+            '<hc:fillBrush><hc:winBrush faceColor="#FFFFFF" hatchColor="#000000" alpha="0"/></hc:fillBrush>'
+            '<hp:shadow type="NONE" color="#B2B2B2" offsetX="0" offsetY="0" alpha="0"/>'
+            f'<hp:drawText lastWidth="{w}" name="" editable="0">'
+            '<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" '
+            'linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">'
+            f'{para}</hp:subList><hp:textMargin left="{BLANK_TEXT_MARGIN}" right="{BLANK_TEXT_MARGIN}" '
+            f'top="{BLANK_TEXT_MARGIN}" bottom="{BLANK_TEXT_MARGIN}"/></hp:drawText>'
+            f'<hc:pt0 x="0" y="0"/><hc:pt1 x="{BOX_UNIT}" y="0"/><hc:pt2 x="{BOX_UNIT}" y="{BOX_UNIT}"/>'
+            f'<hc:pt3 x="0" y="{BOX_UNIT}"/>'
+            f'<hp:sz width="{w}" widthRelTo="ABSOLUTE" height="{h}" heightRelTo="ABSOLUTE" protect="0"/>'
+            '<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="0" allowOverlap="1" holdAnchorAndSO="0" '
+            'vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>'
+            '<hp:outMargin left="0" right="0" top="0" bottom="0"/>'
+            '<hp:shapeComment>사각형입니다.</hp:shapeComment></hp:rect>')
+
+
 def box_xml(base_id: int, z_order: int, geom, body_paras: str, title_para: str) -> str:
     """<보기> 묶음 개체. 본문 글상자(테두리 있음)를 title_h/2만큼 내리고, 그 위 빈 자리에 제목 글상자(테두리 없음,
     흰 배경)를 가로 가운데로 얹어 윗선이 제목 뒤로 끊겨 보이게 한다. 샘플과 다른 점은 위치 기준뿐이다:
@@ -436,6 +475,7 @@ class _Ctx:
         self.n_box = 0
         self.n_ipara = 0
         self.n_tbl = 0
+        self.n_blank = 0
 
     def table(self, t: TablePart) -> str:
         n = self.n_tbl
@@ -473,6 +513,14 @@ class _Ctx:
             return plain_box_xml(BOX_ID_BASE + 3 * n, BOX_Z_BASE + n, b.geom, body)
         return box_xml(BOX_ID_BASE + 3 * n, BOX_Z_BASE + n, b.geom, body, para(b.title_pr, [b.title]))
 
+    def blank(self, b: BlankPart) -> str:
+        n = self.n_blank
+        self.n_blank += 1
+        self.n_ipara += 1
+        para = paragraph_xml(BOX_PARA_BASE + self.n_ipara, b.para_pr, [b.text], self, char_pr=b.char_pr)
+        w, h = blank_size(b)
+        return blank_xml(BLANK_ID_BASE + n, BLANK_Z_BASE + n, w, h, para)
+
     def picture(self, p: Picture) -> str:
         n = self.n_pic
         self.n_pic += 1
@@ -491,15 +539,16 @@ def _runs(parts, ctx: "_Ctx", char_pr: int = 0) -> str:
         parts = [parts] if parts else []
     items, buf = [], None
     for k, p in enumerate(parts):
-        if isinstance(p, (str, Tab)):   # 글자와 탭은 한 <hp:t> 안에 둔다 [README 4.2]
-            buf = (buf or "") + (escape(p) if isinstance(p, str) else TAB_XML)
+        if isinstance(p, (str, Tab, LineBreak)):   # 글자·탭·줄바꿈은 한 <hp:t> 안에 둔다 [README 4.2, sample.hwpx]
+            buf = (buf or "") + (escape(p) if isinstance(p, str) else TAB_XML if isinstance(p, Tab) else LINEBREAK_XML)
             continue
         if buf is not None:
             items.append(f"<hp:t>{buf}</hp:t>")
             buf = None
-        items.append(ctx.picture(p) if isinstance(p, Picture) else ctx.box(p) if isinstance(p, BoxPart)
+        items.append(ctx.picture(p) if isinstance(p, Picture) else ctx.blank(p) if isinstance(p, BlankPart)
+                     else ctx.box(p) if isinstance(p, BoxPart)
                      else ctx.title_table(p) if isinstance(p, TitlePart) else ctx.table(p) if isinstance(p, TablePart) else ctx.equation(p.script))
-        if k + 1 >= len(parts) or not isinstance(parts[k + 1], (str, Tab)):
+        if k + 1 >= len(parts) or not isinstance(parts[k + 1], (str, Tab, LineBreak)):
             items.append("<hp:t/>")
     if buf is not None:
         items.append(f"<hp:t>{buf}</hp:t>")

@@ -160,7 +160,14 @@ class ImageInlineIn(_OpenIn):
     conf: float | None = None
 
 
-InlineIn = Annotated[Union[TextInlineIn, MathInlineIn, ImageInlineIn], Field(discriminator="t")]
+class BlankInlineIn(_OpenIn):
+    """빈칸 네모. v는 네모 안에 들어갈 이름((가), (나) 등). 웹은 테두리 있는 글자로, 한글은 글자처럼 취급하는 사각형으로 낸다."""
+    t: Literal["blank"]
+    v: str = ""
+    conf: float | None = None
+
+
+InlineIn = Annotated[Union[TextInlineIn, MathInlineIn, ImageInlineIn, BlankInlineIn], Field(discriminator="t")]
 
 
 class BoxLineIn(_OpenIn):

@@ -28,7 +28,7 @@ class ReadEmptyError(ValueError):
 def _is_empty(obj: dict) -> bool:
     for _, cont, key in iter_inlines(obj):
         for i in inlines_of(cont, key):
-            if (i["v"] if i["t"] == "text" else i["latex"]).strip():
+            if (i["v"] if i["t"] in ("text", "blank") else i["latex"]).strip():
                 return False
     return True
 

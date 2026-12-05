@@ -145,7 +145,7 @@ def _merge(items):
             if not it["v"]: continue
             if out and out[-1]["t"] == "text":
                 out[-1]["v"] += it["v"]; continue
-        elif not (it.get("latex") or "").strip():
+        elif it["t"] == "math" and not (it.get("latex") or "").strip():
             continue
         out.append(it)
     return out

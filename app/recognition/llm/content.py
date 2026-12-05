@@ -12,6 +12,8 @@ from ...table_merges import clean_merges, clean_shade
 def _inline(i: dict) -> dict:
     if i["t"] == "math":
         return {"t": "math", "latex": i["latex"]}
+    if i["t"] == "blank":
+        return {"t": "blank", "v": i["v"]}
     return {"t": "text", "v": i["v"]}
 
 
