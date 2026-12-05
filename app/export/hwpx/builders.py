@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 from ..math.convert import convert
 from ..math.split import split_hangul
 from .images import load_image
-from .list_marker import detect_list_item, resolve_lists
+from .list_marker import detect_list_item, fold_paren_roman, resolve_lists
 from .preset import mm_to_hwp
 from .report import ExportReport
 from ...sub_questions import SUB_HEAD as _SUB_HEAD, split_sub_questions
@@ -70,6 +70,8 @@ class BoxPart:
     title_pr: int = 0
     tab_cols: int = 0   # 줄 안 열 수(긴 공백을 탭으로 바꾼 줄이 있을 때 2 이상). 탭 정지 계산용
     tab_w: int = 0      # 탭 정지를 나누는 줄 폭(상자 안 글 폭)
+    line_lists: list = field(default_factory=list)  # 줄마다 (목록 종류, 목록 이름). 목록 줄이 아니면 ("", ""). 비어 있으면 목록 없음
+    line_prs: list = field(default_factory=list)    # 줄마다 문단 모양 id(내보낼 때 정함). 비어 있으면 모두 body_pr
 
 
 @dataclass
@@ -210,6 +212,7 @@ def _paragraph_parts(inlines: list, pid, report: ExportReport, max_em: float, pa
                      keep_breaks: bool = False) -> list:
     """keep_breaks가 True이면 글 안의 줄바꿈(\\n)을 LINE_BREAK 조각으로 둔다(본문 문단 전용). 아니면 공백으로 바꾼다."""
     out: list = []
+    inlines = fold_paren_roman(inlines)   # (i), (ii)에 의하여 의 i가 수식으로 쪼개진 것을 글로 되돌린다
 
     def add(x):
         if isinstance(x, str) and out and isinstance(out[-1], str):
@@ -559,8 +562,53 @@ def _col_ems(parts: list, ratio: float) -> list:
         if p is TAB:
             cols.append(0.0)
         else:
-            cols[-1] += bg.text_em(p) if isinstance(p, str) else p.width_em * ratio
+            cols[-1] += bg.text_em(p) if isinstance(p, str) else 0.0 if p is LINE_BREAK else p.width_em * ratio
     return cols
+
+
+_MARKER_LIKE = re.compile(r"\(\s*(?:[ivx]{1,4}|[가-하]|[ㄱ-ㅎ]|[a-z]|\d{1,2})\s*\)")
+
+
+def _group_list_lines(specs: list, group_prefix: str) -> list:
+    """상자 안 목록: 항목 하나가 사진의 줄 나눔 때문에 여러 줄(문단)로 쪼개져 있으면(`(i) …일 때,` / `n²=…` / `n²은…` / `(ii) …`)
+    표식 줄에 이어지는 줄을 줄바꿈으로 붙여 문단 하나로 만든 뒤 목록을 확정한다. 한글 번호는 바로 이어진 문단끼리만 세기 때문이다.
+    표식 후보가 2개 미만이면 손대지 않는다. 마지막 항목은 앞 항목들의 이어지는 줄 수(가장 많은 쪽)만큼만 묶고,
+    `(i), (ii)에 의하여`처럼 표식 모양으로 시작하는 줄에서 멈춘다. 목록으로 확정되지 않으면 원래 줄 그대로 돌려준다."""
+    cands = [i for i, sp in enumerate(specs) if sp.list_kind]
+    if len(cands) < 2:
+        resolve_lists(specs, group_prefix)
+        return specs
+    ends = cands[1:] + [len(specs)]
+    inner = [e - c - 1 for c, e in zip(cands[:-1], ends[:-1])]   # 마지막 앞 항목들의 이어지는 줄 수
+    n_last = max(inner) if inner else 0
+    last_end = cands[-1] + 1
+    while last_end < len(specs) and last_end - cands[-1] <= n_last:
+        first = specs[last_end].parts[0] if specs[last_end].parts else ""
+        if specs[last_end].list_kind or (isinstance(first, str) and _MARKER_LIKE.match(first)):
+            break
+        last_end += 1
+    ends[-1] = last_end
+    out, groups, pos = [], {}, 0
+    for c, e in zip(cands, ends):
+        out.extend(specs[pos:c])
+        head = specs[c]
+        parts, lparts = list(head.parts), list(head.list_parts or [])
+        for m in specs[c + 1:e]:
+            if m.parts:
+                parts += [LINE_BREAK, *m.parts]
+                lparts += [LINE_BREAK, *m.parts]
+        merged = ParagraphSpec(parts, role="body", problem_id=head.problem_id, list_kind=head.list_kind,
+                               list_value=head.list_value, list_parts=lparts)
+        groups[id(merged)] = specs[c:e]
+        out.append(merged)
+        pos = e
+    out.extend(specs[pos:])
+    resolve_lists(out, group_prefix)
+    res = []
+    for sp in out:
+        members = groups.get(id(sp))
+        res.extend([sp] if members is None or sp.list_group else members)   # 확정 안 된 묶음은 원래 줄로
+    return res
 
 
 def _box_spec(block: dict, bi: int, pid, report: ExportReport, layout):
@@ -575,29 +623,44 @@ def _box_spec(block: dict, bi: int, pid, report: ExportReport, layout):
     text_w = bg.box_width(col_w) - 2 * bg.TEXT_MARGIN
     max_em = EQ_WRAP_RATIO * text_w / layout.eq_font_hwp if layout else float("inf")
     ratio = _eq_ratio(layout)
-    lines, plan = [], []
+    line_specs = []   # 줄마다 ParagraphSpec(목록 후보를 같은 규칙으로 확정하려고 본문과 같은 모양을 쓴다)
     for k, para in enumerate(block.get("paragraphs") or []):
         inl = para.get("inlines") if isinstance(para, dict) else para
         for chunk in _split_inline_lines(inl) or [inl]:   # 사진에서 줄이 바뀐 자리는 상자 안에서도 줄을 바꾼다
-            parts = _gap_to_tabs(_paragraph_parts(chunk, pid, report, max_em, f"{path}.paragraphs[{k}]"))
-            em = sum(_col_ems(parts, ratio)) + sum(1 for p in parts if p is TAB)   # 탭 하나는 1em으로 어림
-            n_eq = sum(1 for p in parts if isinstance(p, Equation))
-            lines.append(parts)
-            plan.append((bg.line_rows(em, n_eq, text_w, font), n_eq > 0))
+            cand = detect_list_item(chunk)   # 줄 맨 앞의 (i) 1. 가. 같은 표식(확정은 resolve_lists)
+            parts = _gap_to_tabs(_paragraph_parts(cand.inlines if cand else chunk, pid, report, max_em,
+                                                  f"{path}.paragraphs[{k}]"))
+            spec = ParagraphSpec(parts, role="body", problem_id=pid)
+            if cand:   # 목록이 아니면 표식을 글자로 되돌린다
+                spec.list_parts = parts
+                spec.parts = [cand.prefix + parts[0], *parts[1:]] if parts and isinstance(parts[0], str) else [cand.prefix, *parts]
+                spec.list_kind, spec.list_value = cand.kind, cand.value
+            line_specs.append(spec)
+    raw_lines, plan = [], []
+    for spec in line_specs:   # 상자 높이는 원래 줄 기준으로 어림한다(번호·줄 묶음과 무관)
+        parts = spec.parts
+        em = sum(_col_ems(parts, ratio)) + sum(1 for p in parts if p is TAB)   # 탭 하나는 1em으로 어림
+        n_eq = sum(1 for p in parts if isinstance(p, Equation))
+        raw_lines.append(parts)
+        plan.append((bg.line_rows(em, n_eq, text_w, font), n_eq > 0))
+    out_specs = _group_list_lines(line_specs, f"{pid}.box{bi}")   # 이어진 (i) (ii)…를 한글 문단 번호로(상자마다 처음부터 센다)
+    lines = [sp.parts for sp in out_specs]
     if not lines:
         report.add("BOX_EMPTY", "warn", "내용이 없는 상자를 제외함", pid, path)
         return None
-    tab_cols = 1 + max(sum(1 for p in ln if p is TAB) for ln in lines)
+    tab_cols = 1 + max(sum(1 for p in ln if p is TAB) for ln in raw_lines)
     if tab_cols > 1:   # 칸이 반 폭을 넘으면 탭이 다음 정지로 밀려 어긋난다
         limit = 0.95 * text_w / tab_cols / font
-        if any(em > limit for ln in lines for em in _col_ems(ln, ratio) if len(_col_ems(ln, ratio)) > 1):
+        if any(em > limit for ln in raw_lines for em in _col_ems(ln, ratio) if len(_col_ems(ln, ratio)) > 1):
             report.add("BOX_TAB_NEAR_LIMIT", "warn",
                        f"상자 안 한 칸의 글이 {tab_cols}열 폭에 가까워 칸이 밀릴 수 있음 — 한글에서 어긋나면 직접 고치세요", pid, path)
     title = clean_text(str(block.get("title") or "")).strip()   # 없으면 제목 없는 상자 (<보기>를 대신 붙이지 않는다)
     geom = bg.plan_box(col_w, title, plan, font, pct)
     report.add("BOX_HEIGHT_ESTIMATED", "info",
                f"상자 높이({geom.height})는 줄 수로 추정한 값 — 한글에서 글이 넘치거나 남으면 상자 크기를 조절하세요", pid, path)
-    return ParagraphSpec([BoxPart(bg.display_title(title), lines, geom, tab_cols=tab_cols, tab_w=int(text_w))],
+    line_lists = [(sp.list_kind, sp.list_group) for sp in out_specs] if any(sp.list_kind for sp in out_specs) else []
+    return ParagraphSpec([BoxPart(bg.display_title(title), lines, geom, tab_cols=tab_cols, tab_w=int(text_w),
+                                  line_lists=line_lists)],
                          role="box", problem_id=pid)
 
 

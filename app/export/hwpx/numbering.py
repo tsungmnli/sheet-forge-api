@@ -16,6 +16,9 @@ LIST_KINDS = {
     "digit_close":  ("DIGIT", "^1)", "LEFT", 0),             # 1) 2)
     "hangul_dot":   ("HANGUL_SYLLABLE", "^1.", "LEFT", 0),   # 가. 나.
     "hangul_close": ("HANGUL_SYLLABLE", "^1)", "LEFT", 0),   # 가) 나)
+    "jamo_dot":     ("HANGUL_JAMO", "^1.", "LEFT", 0),       # ㄱ. ㄴ.
+    "jamo_close":   ("HANGUL_JAMO", "^1)", "LEFT", 0),       # ㄱ) ㄴ)
+    "jamo_paren":   ("HANGUL_JAMO", "(^1)", "LEFT", 0),      # (ㄱ) (ㄴ) — sample.hwpx 번호 7
     "circled":      ("CIRCLED_DIGIT", "^1", "LEFT", 1),      # ① ②
 }
 
@@ -33,9 +36,23 @@ _LEVELS_2_10 = (
 )
 
 
-def numbering_xml(num_id: int, kind: str) -> str:
+def numbering_xml(num_id: int, kind: str, start: int = 1) -> str:
     fmt, text, align, checkable = LIST_KINDS[kind]
-    head = (f'<hh:paraHead start="1" level="1" align="{align}" useInstWidth="1" autoIndent="1" widthAdjust="0" '
+    head = (f'<hh:paraHead start="{start}" level="1" align="{align}" useInstWidth="1" autoIndent="1" widthAdjust="0" '
             f'textOffsetType="PERCENT" textOffset="50" numFormat="{fmt}" charPrIDRef="4294967295" '
             f'checkable="{checkable}">{text}</hh:paraHead>')
-    return f'<hh:numbering id="{num_id}" start="1">{head}{_LEVELS_2_10}</hh:numbering>'
+    return f'<hh:numbering id="{num_id}" start="{start}">{head}{_LEVELS_2_10}</hh:numbering>'
+
+
+BULLET_PREFIX = "bullet:"   # 목록 종류가 "bullet:●"처럼 이 접두어로 시작하면 글머리표(번호 정의가 아니라 글머리표 정의를 쓴다)
+
+
+def is_bullet(kind: str) -> bool:
+    return kind.startswith(BULLET_PREFIX)
+
+
+def bullet_xml(bullet_id: int, char: str) -> str:
+    """글머리표 정의 [sample.hwpx hh:bullet과 같은 모양: 문자 글머리표, 수준 0, 내어쓰기 자동]."""
+    return (f'<hh:bullet id="{bullet_id}" char="{char}" useImage="0"><hh:paraHead level="0" align="LEFT" useInstWidth="0" '
+            'autoIndent="1" widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="DIGIT" '
+            'charPrIDRef="4294967295" checkable="0"/></hh:bullet>')

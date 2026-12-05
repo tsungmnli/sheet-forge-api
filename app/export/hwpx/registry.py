@@ -7,7 +7,7 @@ import re
 from typing import NamedTuple
 
 from .errors import TemplateError
-from .numbering import numbering_xml
+from .numbering import BULLET_PREFIX, bullet_xml, is_bullet, numbering_xml
 
 
 class ParaKey(NamedTuple):
@@ -32,6 +32,7 @@ _CHAR_ID_RE = re.compile(r'<hh:charPr id="(\d+)"')
 _PARA0_RE = re.compile(r'<hh:paraPr id="0" .*?</hh:paraPr>', re.S)
 _PARA_ID_RE = re.compile(r'<hh:paraPr id="(\d+)"')
 _NUM_ID_RE = re.compile(r'<hh:numbering id="(\d+)"')
+_BULLET_ID_RE = re.compile(r'<hh:bullet id="(\d+)"')
 _HEADING_NONE = '<hh:heading type="NONE" idRef="0" level="0"/>'
 
 
@@ -54,6 +55,11 @@ def next_numbering_id(header_xml: str) -> int:
     return max(ids) + 1 if ids else 1
 
 
+def next_bullet_id(header_xml: str) -> int:
+    ids = [int(x) for x in _BULLET_ID_RE.findall(header_xml)]
+    return max(ids) + 1 if ids else 1
+
+
 def _sub1(pattern: str, repl: str, text: str, count: int = 1) -> str:
     new, n = re.subn(pattern, repl, text, count=0 if count == 0 else count)
     if n == 0 or (count == 0 and n != 2):
@@ -61,7 +67,7 @@ def _sub1(pattern: str, repl: str, text: str, count: int = 1) -> str:
     return new
 
 
-def make_para_pr(base: str, pid: int, key: ParaKey, line_spacing_pct: int, num_id: int = 0) -> str:
+def make_para_pr(base: str, pid: int, key: ParaKey, line_spacing_pct: int, num_id: int = 0, bullet_id: int = 0) -> str:
     """paraPr id=0을 복사해 id·정렬·keep·줄 간격·탭만 바꾼다 [검증 4.5, 4.10]."""
     x = base.replace('<hh:paraPr id="0"', f'<hh:paraPr id="{pid}"', 1)
     x = _sub1(r'tabPrIDRef="\d+"', f'tabPrIDRef="{key.tab_pr_id}"', x)
@@ -80,6 +86,10 @@ def make_para_pr(base: str, pid: int, key: ParaKey, line_spacing_pct: int, num_i
         if _HEADING_NONE not in x:
             raise TemplateError("paraPr의 heading(NONE)을 찾지 못함")
         x = x.replace(_HEADING_NONE, f'<hh:heading type="NUMBER" idRef="{num_id}" level="0"/>', 1)
+    if bullet_id:   # 글머리표: 글머리표 정의를 잇는다(나머지는 번호와 같다)
+        if _HEADING_NONE not in x:
+            raise TemplateError("paraPr의 heading(NONE)을 찾지 못함")
+        x = x.replace(_HEADING_NONE, f'<hh:heading type="BULLET" idRef="{bullet_id}" level="0"/>', 1)
     return x
 
 
@@ -108,6 +118,8 @@ class StyleRegistry:
         self._first_num_id = next_numbering_id(header_xml)
         self._num_ids: dict = {}   # (종류, 목록 이름) → hh:numbering id. 목록마다 새로 만든다
         self._num_xml: list = []
+        self._first_bullet_id = next_bullet_id(header_xml)
+        self._bullet_ids: dict = {}   # 글머리표 문자 → hh:bullet id. 번호와 달리 세지 않으므로 문자마다 하나만 만든다
         self._char_ids: dict = {}   # (글자 높이 HWPUNIT, 글꼴 이름 또는 None=본문 글꼴) → charPr id
 
     def _border(self, kind: str) -> int:
@@ -197,16 +209,30 @@ class StyleRegistry:
         if k not in self._num_ids:
             nid = self._first_num_id + len(self._num_ids)
             self._num_ids[k] = nid
-            self._num_xml.append(numbering_xml(nid, kind))
+            start = int(group.rsplit("@", 1)[1]) if "@" in group else 1   # 번호가 건너뛴 항목은 `이름@번호`: 그 번호에서 다시 시작
+            self._num_xml.append(numbering_xml(nid, kind, start))
         return self._num_ids[k]
 
+    def bullet(self, char: str) -> int:
+        """글머리표 문자(●, ▶ …)에 쓸 글머리표 정의 id. 처음 쓸 때 만든다."""
+        if char not in self._bullet_ids:
+            self._bullet_ids[char] = self._first_bullet_id + len(self._bullet_ids)
+        return self._bullet_ids[char]
+
     def para(self, key: ParaKey) -> int:
+        if is_bullet(key.num_kind):
+            key = key._replace(num_group="")   # 글머리표는 목록마다 나눌 이유가 없다: 같은 기호는 문단 모양 하나를 쓴다
         if key not in self._ids:
             pid = self._first_id + len(self._ids)
             self._ids[key] = pid
-            num_id = self.numbering(key.num_kind, key.num_group) if key.num_kind else 0
-            self._xml.append(make_para_pr(self._base, pid, key, key.line_spacing or self._line_spacing, num_id))
+            bullet_id = self.bullet(key.num_kind[len(BULLET_PREFIX):]) if is_bullet(key.num_kind) else 0
+            num_id = self.numbering(key.num_kind, key.num_group) if key.num_kind and not bullet_id else 0
+            self._xml.append(make_para_pr(self._base, pid, key, key.line_spacing or self._line_spacing, num_id, bullet_id))
         return self._ids[key]
+
+    @property
+    def new_bullet_xml(self) -> list:
+        return [bullet_xml(bid, ch) for ch, bid in sorted(self._bullet_ids.items(), key=lambda x: x[1])]
 
     @property
     def new_numbering_xml(self) -> list:

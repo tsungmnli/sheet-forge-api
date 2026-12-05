@@ -119,6 +119,8 @@ def _para_id(reg: StyleRegistry, layout: LayoutContext, s: ParagraphSpec) -> int
         b = s.parts[0]
         tab = reg.tab(b.tab_w, b.tab_cols) if b.tab_cols > 1 else 0   # 긴 공백 자리는 열 균등 탭 정지
         b.body_pr = reg.para(ParaKey("LEFT", False, False, tab))
+        b.line_prs = [reg.para(ParaKey("LEFT", False, False, tab, 0, 0, kind, group)) if kind else b.body_pr
+                      for kind, group in b.line_lists]   # 목록 줄은 한글 문단 번호가 붙는 문단 모양
         b.title_pr = reg.para(ParaKey("CENTER", False, False)) if b.title else 0
         return reg.para(ParaKey("LEFT", s.keep_with_next, s.keep_lines, 0, 0, gap))
     if s.role == "choice_grid":  # 그림이 든 선택지: 번호 칸+내용 칸 표(테두리 없음). 칸 안 글은 왼쪽 정렬

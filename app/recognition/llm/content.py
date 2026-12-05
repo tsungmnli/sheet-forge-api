@@ -5,6 +5,7 @@
 - choices는 문단 배열 -> {"items": [조각 배열, ...], "layout": "auto"}. 선택지가 없으면 None.
 - figures는 여기서 다루지 않는다. 크롭 좌표를 보정본 좌표로 바꾸고 그림 항목을 만드는 일은 이후 단계이며, 지금은 빈 목록이다.
 - 입력은 바꾸지 않는다."""
+from ...export.hwpx.list_marker import fold_paren_roman
 from ...sub_questions import paragraph_to_blocks
 from ...table_merges import clean_merges, clean_shade
 
@@ -18,7 +19,8 @@ def _inline(i: dict) -> dict:
 
 
 def _inlines(p: dict) -> list:
-    return [_inline(i) for i in p["inlines"]]
+    # (i) (ii) 같은 번호 표식이 `(` 글 + 수식 i + `)` 글로 쪼개져 읽히면 글 `(i)`로 합친다(내보내기도 같은 규칙으로 한 번 더 본다)
+    return fold_paren_roman([_inline(i) for i in p["inlines"]])
 
 
 # app/api/stem_blocks.py의 한계와 같다(어긋나면 tests/recognition/test_b5_content_limits.py가 잡는다).

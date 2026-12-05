@@ -185,6 +185,18 @@ def validate_package(data: bytes) -> list:
         hd = pr.find(f"{{{HH}}}heading")
         if hd is not None and hd.get("type") == "NUMBER" and hd.get("idRef") not in set(num_ids):
             problems.append(f"paraPr {pr.get('id')}의 번호 정의 idRef={hd.get('idRef')} 없음")
+    # 글머리표: bullets itemCnt, 글머리표 정의 id 고유, 문단 모양이 잇는 글머리표 정의 존재
+    bullet_ids = ids_of("bullet")
+    for c in head.iter(f"{{{HH}}}bullets"):
+        real = len(c.findall(f"{{{HH}}}bullet"))
+        if int(c.get("itemCnt")) != real:
+            problems.append(f"bullets itemCnt={c.get('itemCnt')} 실제={real}")
+    if len(bullet_ids) != len(set(bullet_ids)):
+        problems.append("bullet id 중복")
+    for pr in head.iter(f"{{{HH}}}paraPr"):
+        hd = pr.find(f"{{{HH}}}heading")
+        if hd is not None and hd.get("type") == "BULLET" and hd.get("idRef") not in set(bullet_ids):
+            problems.append(f"paraPr {pr.get('id')}의 글머리표 정의 idRef={hd.get('idRef')} 없음")
     # manifest ↔ 파일 일치
     hpf = xml_docs.get("Contents/content.hpf")
     names = {i.filename for i in infos}

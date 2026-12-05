@@ -508,7 +508,7 @@ class _Ctx:
             self.n_ipara += 1
             return paragraph_xml(BOX_PARA_BASE + self.n_ipara, pr, parts, self)
 
-        body = "".join(para(b.body_pr, parts) for parts in b.lines)
+        body = "".join(para(b.line_prs[i] if i < len(b.line_prs) else b.body_pr, parts) for i, parts in enumerate(b.lines))
         if not b.title:   # 제목 없는 상자: 글상자 하나. id는 묶음 개체와 같은 번호 칸(3개씩)을 쓴다
             return plain_box_xml(BOX_ID_BASE + 3 * n, BOX_Z_BASE + n, b.geom, body)
         return box_xml(BOX_ID_BASE + 3 * n, BOX_Z_BASE + n, b.geom, body, para(b.title_pr, [b.title]))

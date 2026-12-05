@@ -88,6 +88,18 @@ def patch_header(header_xml: str, layout: LayoutContext, font_name: str, registr
             raise TemplateError("numberings를 찾지 못함")
         xml = xml.replace(nm.group(0), f'<hh:numberings itemCnt="{int(nm.group(1)) + len(nums)}">', 1)
         xml = xml.replace("</hh:numberings>", "".join(nums) + "</hh:numberings>", 1)
+    # 3-2) 글머리표 정의 추가: 번호 정의 바로 뒤(hh:refList 순서: numberings → bullets → paraProperties)
+    bullets = registry.new_bullet_xml
+    if bullets:
+        bm = re.search(r'<hh:bullets itemCnt="(\d+)">', xml)
+        if bm:
+            xml = xml.replace(bm.group(0), f'<hh:bullets itemCnt="{int(bm.group(1)) + len(bullets)}">', 1)
+            xml = xml.replace("</hh:bullets>", "".join(bullets) + "</hh:bullets>", 1)
+        else:
+            if "</hh:numberings>" not in xml:
+                raise TemplateError("numberings를 찾지 못함(글머리표를 그 뒤에 넣는다)")
+            block = f'<hh:bullets itemCnt="{len(bullets)}">' + "".join(bullets) + "</hh:bullets>"
+            xml = xml.replace("</hh:numberings>", "</hh:numberings>" + block, 1)
     # 4) tabPr 추가 + itemCnt 갱신 [검증 4.7.1]
     tabs = registry.new_tab_xml
     if tabs:
