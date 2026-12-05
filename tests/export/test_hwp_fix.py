@@ -1,8 +1,8 @@
 """'한글에서 직접 고치기' 표시(hwp_fix): 확인 완료를 막지 않고, 내보내면 원본 LaTeX가 눈에 띄는 글자로 들어간다."""
 import unittest
 
-from app.api.problem_logic import analyze, check_math
-from app.api.schemas_problem import HintOut
+from app.api.problems.problem_logic import analyze, check_math
+from app.api.problems.schemas_problem import HintOut
 from tests.export.test_m2 import M, T, equations, prob, run, section
 
 HOLE = r"\overleftarrow{AB} = \frac{\pi}{2}"            # 아직 변환기가 지원하지 않는 명령(호는 \overparen으로 지원됨)

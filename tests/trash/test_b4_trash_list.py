@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.api.main import create_app
-from app.api.settings import Settings
+from app.api.core.settings import Settings
 from app.db.database import Database
 from app.recognition.fake import FakeFigureCleaner, FakePageProcessor, FakeRecognizer
 from app.storage.images import MemoryImageStore

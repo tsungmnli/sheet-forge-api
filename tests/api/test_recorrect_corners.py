@@ -1,8 +1,8 @@
 """사진 다시 보정하기: 꼭짓점 검증(순수 함수, DB 없음)."""
 import unittest
 
-from app.api.correction_service import check_corners
-from app.api.errors import ApiError
+from app.api.exams.correction_service import check_corners
+from app.api.core.errors import ApiError
 
 OK = [[0.1, 0.1], [0.9, 0.12], [0.88, 0.9], [0.12, 0.88]]
 

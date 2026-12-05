@@ -13,10 +13,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.api import auth_service  # noqa: E402
-from app.api.errors import ApiError  # noqa: E402
-from app.api.schemas_auth import normalize_email  # noqa: E402
-from app.api.settings import Settings  # noqa: E402
+from app.api.accounts import auth_service  # noqa: E402
+from app.api.core.errors import ApiError  # noqa: E402
+from app.api.accounts.schemas_auth import normalize_email  # noqa: E402
+from app.api.core.settings import Settings  # noqa: E402
 from app.auth.mail import Mailer  # noqa: E402
 from app.db.database import Database  # noqa: E402
 

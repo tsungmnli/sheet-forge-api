@@ -4,9 +4,9 @@ import unittest
 
 from PIL import Image
 
-from app.api import pricing
-from app.api.settings import Settings
-from app.api.usage_summary import build_exam_comparison, build_exam_usage
+from app.api.usage import pricing
+from app.api.core.settings import Settings
+from app.api.usage.usage_summary import build_exam_comparison, build_exam_usage
 from app.recognition import meter
 from app.recognition.factory import build_redrawer
 from app.recognition.fake import FakeRedrawer

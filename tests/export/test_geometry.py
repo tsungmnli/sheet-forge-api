@@ -4,7 +4,7 @@ arch{rm AB} 호 · bar{rm AB} 선분 · dyad{rm AB} 직선 · vec{rm AB} 반직�
 """
 import unittest
 
-from app.api.problem_logic import analyze
+from app.api.problems.problem_logic import analyze
 from app.export.math.convert import convert
 from tests.export.test_m2 import M
 

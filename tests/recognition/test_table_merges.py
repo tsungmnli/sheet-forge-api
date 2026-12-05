@@ -1,5 +1,5 @@
 """표 칸 합치기(merges): 검사 규칙, 읽기 파싱, 저장 모양 (LLM 호출 없음)."""
-from app.api.stem_blocks import normalize_block
+from app.api.problems.stem_blocks import normalize_block
 from app.recognition.llm.read import _block
 from app.recognition.llm.content import to_content
 from app.table_merges import clean_merges
@@ -47,7 +47,7 @@ def _cap_cell(s):
 
 
 def test_caption_read_content_and_walk():
-    from app.api.stem_blocks import block_groups, iter_stem_inlines
+    from app.api.problems.stem_blocks import block_groups, iter_stem_inlines
     from app.recognition.llm.blocks import inline_at, iter_inlines
     cap = [{"t": "text", "v": "통학 시간 (", "latex": None}, {"t": "math", "v": None, "latex": "1 | 2"}]
     b = _block({"type": "table", "rows": [[_cap_cell("A")]], "caption": cap})

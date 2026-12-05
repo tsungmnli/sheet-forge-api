@@ -2,10 +2,10 @@
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
-from .. import me_service as svc
+from ..me import me_service as svc
 from ...db.models import User
-from ..deps import current_role, current_user, get_db, get_session, get_settings
-from ..schemas_home import MeOut, SettingsOut
+from ..core.deps import current_role, current_user, get_db, get_session, get_settings
+from ..me.schemas_me import MeOut, SettingsOut
 
 router = APIRouter()
 

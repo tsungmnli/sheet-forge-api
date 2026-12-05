@@ -11,8 +11,8 @@ import time
 from sqlalchemy import func, select, update
 
 from .. import jobs
-from ..api import pricing
-from ..api.settings import Settings
+from ..api.usage import pricing
+from ..api.core.settings import Settings
 from ..db.database import Database
 from ..db.ids import new_id
 from ..db.models import Page, Segment

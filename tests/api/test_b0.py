@@ -11,12 +11,12 @@ from sqlalchemy import String, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from app.api.concurrency import etag, require_if_match
-from app.api.errors import ApiError
+from app.api.core.concurrency import etag, require_if_match
+from app.api.core.errors import ApiError
 from app.api.main import create_app
-from app.api.messages import GENERIC, MESSAGES, friendly
-from app.api.repo import soft_delete, update_versioned
-from app.api.settings import Settings
+from app.api.core.messages import GENERIC, MESSAGES, friendly
+from app.api.core.repo import soft_delete, update_versioned
+from app.api.core.settings import Settings
 from app.db.base import CommonColumns
 from app.db.database import Database, normalize_url
 from app.db.ids import is_valid_id, new_id, new_ulid
@@ -156,7 +156,7 @@ class DbDownTest(unittest.TestCase):
 
     def test_no_db_configured_dependency_is_503(self):
         from fastapi import Depends
-        from app.api.deps import get_session
+        from app.api.core.deps import get_session
         app = create_app(Settings())
 
         @app.get("/_s")

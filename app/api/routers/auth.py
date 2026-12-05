@@ -4,11 +4,11 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from .. import auth_service as svc
-from ..deps import SESSION_COOKIE, get_mailer, get_now, get_session, get_settings, read_session_token
-from ..schemas_auth import AcceptInviteIn, ForgotIn, InvitePeekOut, LoginIn, ResetIn
-from ..schemas_home import MeOut
-from ..settings import Settings
+from ..accounts import auth_service as svc
+from ..core.deps import SESSION_COOKIE, get_mailer, get_now, get_session, get_settings, read_session_token
+from ..accounts.schemas_auth import AcceptInviteIn, ForgotIn, InvitePeekOut, LoginIn, ResetIn
+from ..me.schemas_me import MeOut
+from ..core.settings import Settings
 
 router = APIRouter(prefix="/auth")
 

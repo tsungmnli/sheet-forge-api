@@ -11,8 +11,8 @@ from sqlalchemy import text
 
 from app.api.adapters.store_images import StoreImages
 from app.api.main import create_app
-from app.api.settings import Settings
-from app.api.worksheet_export import add_links
+from app.api.core.settings import Settings
+from app.api.worksheets.worksheet_export import add_links
 from app.db.database import Database
 from app.export.hwpx.images import load_image
 from app.recognition.fake import FakeFigureCleaner, FakePageProcessor, FakeRecognizer

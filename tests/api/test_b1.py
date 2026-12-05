@@ -11,12 +11,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app import jobs
-from app.api.errors import ApiError
+from app.api.core.errors import ApiError
 from app.api.main import create_app
-from app.api.pagination import decode_cursor, encode_cursor
-from app.api.photos import sniff_image
-from app.api.serialize import iso, next_action
-from app.api.settings import Settings
+from app.api.core.pagination import decode_cursor, encode_cursor
+from app.api.exams.photos import sniff_image
+from app.api.core.serialize import iso, next_action
+from app.api.core.settings import Settings
 from app.db.database import Database
 from app.recognition.fake import FakePageProcessor
 from app.storage.images import MemoryImageStore

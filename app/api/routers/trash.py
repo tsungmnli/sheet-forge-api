@@ -2,11 +2,11 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from .. import trash_service as svc
-from ..deps import current_user, get_session, get_settings
-from ..schemas_home import RestoreOut, TrashListOut
-from ..schemas_problem import ERR_COMMON
-from ..settings import Settings
+from ..home import trash_service as svc
+from ..core.deps import current_user, get_session, get_settings
+from ..home.schemas_home import RestoreOut, TrashListOut
+from ..core.schemas_common import ERR_COMMON
+from ..core.settings import Settings
 
 router = APIRouter()
 

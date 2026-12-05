@@ -1,5 +1,5 @@
 """선택지가 그림으로 읽힌 문제의 안내(hints)."""
-from app.api.problem_logic import analyze
+from app.api.problems.problem_logic import analyze
 
 FIG = {"id": "f1", "kind": "crop", "raw_ref": "r", "clean_ref": None, "use": "clean", "placement": "after_stem"}
 META = {"unsupported_block": "figure_choices"}

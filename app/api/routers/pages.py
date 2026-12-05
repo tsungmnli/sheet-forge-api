@@ -2,11 +2,11 @@
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
-from .. import correction_service, segment_service, web_service as svc
-from ..concurrency import etag_json
-from ..deps import current_user, get_session
-from ..schemas_misc import ERR_RECORRECT, ERR_SEGMENT, ERR_SEGMENTS_PUT, SegmentPatchOut, SegmentsPutOut
-from ..schemas_web import PageDetailOut, RecorrectIn, SegmentPatchIn, SegmentsPutIn
+from ..exams import correction_service, segment_service, web_service as svc
+from ..core.concurrency import etag_json
+from ..core.deps import current_user, get_session
+from ..exams.schemas_segment import ERR_RECORRECT, ERR_SEGMENT, ERR_SEGMENTS_PUT, SegmentPatchOut, SegmentsPutOut
+from ..exams.schemas_web import PageDetailOut, RecorrectIn, SegmentPatchIn, SegmentsPutIn
 
 router = APIRouter()
 

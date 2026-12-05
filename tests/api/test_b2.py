@@ -12,11 +12,11 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import text
 
-from app.api.errors import ApiError
+from app.api.core.errors import ApiError
 from app.api.main import create_app
-from app.api.problem_logic import analyze, merge_figures, normalize_content, preview, preview_tex
-from app.api.schemas import ContentIn
-from app.api.settings import Settings
+from app.api.problems.problem_logic import analyze, merge_figures, normalize_content, preview, preview_tex
+from app.api.problems.schemas_content import ContentIn
+from app.api.core.settings import Settings
 from app.db.database import Database
 from app.recognition.fake import FakeFigureCleaner, FakePageProcessor, FakeRecognizer
 from app.recognition.imaging import crop_region, figure_page_box

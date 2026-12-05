@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PIL import Image  # noqa: E402
 
-from app.api.settings import Settings  # noqa: E402
+from app.api.core.settings import Settings  # noqa: E402
 from app.recognition import meter  # noqa: E402
 from app.recognition.llm.client import GeminiClient  # noqa: E402
 from app.recognition.llm.figure_redraw import PROMPT_VERSION, build_prompt, redraw  # noqa: E402

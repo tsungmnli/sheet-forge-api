@@ -4,7 +4,7 @@ import binascii
 import struct
 
 from ...export.hwpx.images import PNG_SIG, ImageData
-from ..errors import ApiError
+from ..core.errors import ApiError
 
 
 def png_size(data: bytes):

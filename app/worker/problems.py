@@ -8,8 +8,8 @@ from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 
-from ..api.problem_logic import MAX_FIGURES, normalize_read_content, search_text
-from ..api.problem_service import refund_reads
+from ..api.problems.problem_logic import MAX_FIGURES, normalize_read_content, search_text
+from ..api.problems.problem_service import refund_reads
 from ..db.ids import new_id
 from ..db.models import Page, Problem, Segment
 from ..jobs import enqueue

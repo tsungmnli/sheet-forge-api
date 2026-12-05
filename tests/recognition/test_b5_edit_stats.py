@@ -3,8 +3,8 @@ import copy
 import inspect
 import unittest
 
-from app.api import problem_service
-from app.api.edit_stats import count_edits
+from app.api.problems import problem_service
+from app.api.problems.edit_stats import count_edits
 
 
 def _t(v):

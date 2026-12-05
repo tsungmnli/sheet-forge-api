@@ -3,7 +3,7 @@ import base64
 import json
 import unittest
 
-from app.api.settings import Settings
+from app.api.core.settings import Settings
 from app.recognition.llm.client import GeminiClient
 from app.recognition.ports import LlmError, LlmLimits
 

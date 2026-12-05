@@ -9,10 +9,10 @@ from unittest import mock
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 
-from app.api import auth_service
-from app.api.errors import ApiError
+from app.api.accounts import auth_service
+from app.api.core.errors import ApiError
 from app.api.main import create_app
-from app.api.settings import Settings
+from app.api.core.settings import Settings
 from app.auth.passwords import hash_password, verify_password
 from app.auth.tokens import hash_token, new_token
 from app.db.database import Database

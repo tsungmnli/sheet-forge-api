@@ -3,10 +3,10 @@ from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from .. import preset_service as svc
-from ..concurrency import etag, require_if_match
-from ..deps import current_user, get_session
-from ..preset_shape import PresetValue, PresetValueOut
+from ..me import preset_service as svc
+from ..core.concurrency import etag, require_if_match
+from ..core.deps import current_user, get_session
+from ..core.preset_shape import PresetValue, PresetValueOut
 
 router = APIRouter()
 

@@ -2,7 +2,7 @@
 import logging
 from datetime import datetime, timedelta, timezone
 
-from ..api.me_service import DEFAULTS
+from ..api.me.me_service import DEFAULTS
 from ..purge import purge_originals, purge_trash_with_images
 
 log = logging.getLogger("sheet_forge.worker")

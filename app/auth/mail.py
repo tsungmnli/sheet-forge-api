@@ -7,7 +7,7 @@ import smtplib
 import ssl
 from email.message import EmailMessage
 
-from ..api.settings import Settings
+from ..api.core.settings import Settings
 
 log = logging.getLogger("sheet_forge.mail")
 TIMEOUT = 10  # 초

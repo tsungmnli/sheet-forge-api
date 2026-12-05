@@ -15,8 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from sqlalchemy import select  # noqa: E402
 
-from app.api.schemas_auth import normalize_email  # noqa: E402
-from app.api.settings import Settings  # noqa: E402
+from app.api.accounts.schemas_auth import normalize_email  # noqa: E402
+from app.api.core.settings import Settings  # noqa: E402
 from app.db.database import Database  # noqa: E402
 from app.db.models import User  # noqa: E402
 

@@ -9,11 +9,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app.api import auth_service
-from app.api.deps import require_developer
-from app.api.errors import ApiError
+from app.api.accounts import auth_service
+from app.api.core.deps import require_developer
+from app.api.core.errors import ApiError
 from app.api.main import create_app
-from app.api.settings import Settings
+from app.api.core.settings import Settings
 from app.db.database import Database
 from app.storage.images import MemoryImageStore
 
@@ -52,7 +52,7 @@ class UnitTest(unittest.TestCase):
             self.assertEqual(c.get(p).status_code, 401, p)   # 로그인 없이는 403이 아니라 401
 
     def test_hide_costs_nulls_every_cost_field(self):
-        from app.api.usage_service import hide_costs
+        from app.api.usage.usage_service import hide_costs
         body = {"total": {"cost_usd": 1.5, "calls": 2}, "exams": [{"cost_per_page_usd": 0.2, "total": {"cost_usd": 1.0}}],
                 "redraw": {"estimate": {"cost_usd": 0.13, "total_tokens": 10}}}
         self.assertEqual(hide_costs(body), {"total": {"cost_usd": None, "calls": 2},

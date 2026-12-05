@@ -20,7 +20,7 @@ class Base(DeclarativeBase):
 class CommonColumns:
     """id(접두사+ULID), owner_id(D3), version(낙관적 잠금), 시각, 소프트 삭제(deleted_at·deleted_with).
 
-    version은 직접 올리지 말고 app.api.repo.update_versioned로만 바꾼다.
+    version은 직접 올리지 말고 app.api.core.repo.update_versioned로만 바꾼다.
     """
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True)

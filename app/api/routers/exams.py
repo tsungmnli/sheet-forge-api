@@ -5,18 +5,19 @@ from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFi
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from .. import problem_service, segment_service, web_service as svc
+from ..problems import problem_service
+from ..exams import segment_service, web_service as svc
 from ...db.models import Exam
-from ..concurrency import etag, etag_json, require_if_match
-from ..deps import current_user, get_now, get_session, get_settings, get_store
-from ..errors import ApiError
-from ..photos import sniff_image
-from ..repo import update_versioned
-from ..schemas_problem import ERR_COMMON, ERR_MARK, ERR_READ, ListState, MarkOut, ProblemListOut, ReadOut
-from ..schemas_web import (ExamCreateIn, ExamListOut, ExamOut, ExamPatchIn, PageListOut, PageOrderIn,
+from ..core.concurrency import etag, etag_json, require_if_match
+from ..core.deps import current_user, get_now, get_session, get_settings, get_store
+from ..core.errors import ApiError
+from ..exams.photos import sniff_image
+from ..core.repo import update_versioned
+from ..problems.schemas_problem import ERR_COMMON, ERR_MARK, ERR_READ, ListState, MarkOut, ProblemListOut, ReadOut
+from ..exams.schemas_web import (ExamCreateIn, ExamListOut, ExamOut, ExamPatchIn, PageListOut, PageOrderIn,
                            ReadIn, SegmentsMarkIn)
-from ..serialize import POLL_MS, page_out
-from ..settings import Settings
+from ..core.serialize import POLL_MS, page_out
+from ..core.settings import Settings
 from ...db.ids import new_id
 
 router = APIRouter()

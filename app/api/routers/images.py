@@ -5,9 +5,9 @@ from sqlalchemy.orm import Session
 
 from ...db.ids import is_valid_id
 from ...db.models import Page, Problem
-from ..deps import current_user, get_session, get_store
-from ..errors import ApiError
-from ..repo import alive
+from ..core.deps import current_user, get_session, get_store
+from ..core.errors import ApiError
+from ..core.repo import alive
 
 router = APIRouter()
 _CACHE = "private, max-age=86400, immutable"  # ref는 한 번 만들면 바뀌지 않는다

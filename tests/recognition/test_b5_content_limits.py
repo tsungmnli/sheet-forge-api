@@ -1,5 +1,5 @@
 """B5-5d: to_content가 저장 전에 맞추는 것(제목 기본값·자르기·표 직사각형)과 API 한계와의 일치 (LLM 호출 없음)."""
-from app.api import stem_blocks as sb
+from app.api.problems import stem_blocks as sb
 from app.recognition.llm import content as c
 from app.recognition.llm.content import count_clamped, to_content
 

@@ -8,10 +8,10 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from ...export.hwpx import ExportPreset, plan_layout
-from ..deps import get_now, get_settings
-from ..schemas import ExportRequestBody, LayoutPreviewBody
-from ..service import run_export, safe_filename
-from ..settings import Settings
+from ..core.deps import get_now, get_settings
+from ..worksheets.schemas_export import ExportRequestBody, LayoutPreviewBody
+from ..worksheets.hwpx_export import run_export, safe_filename
+from ..core.settings import Settings
 
 router = APIRouter()
 log = logging.getLogger("sheet_forge.api")

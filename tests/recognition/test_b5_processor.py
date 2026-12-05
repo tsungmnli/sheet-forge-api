@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 from PIL import Image
 
-from app.api.settings import Settings
+from app.api.core.settings import Settings
 from app.recognition.factory import build_processor
 from app.recognition.fake import FakePageProcessor
 from app.recognition.ports import LlmError, LlmResult

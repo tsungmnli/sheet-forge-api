@@ -5,12 +5,12 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
-from .. import usage_service as svc
-from ..deps import ROLE_DEVELOPER, current_role, current_user, get_now, get_session, get_settings, require_developer
-from ..schemas_problem import ERR_COMMON, _err
-from ..schemas_usage import (ExamCompareOut, ExamUsageOut, FigureRedrawUsageOut, LedgerOut, PricesOut, TodayUsageOut,
+from ..usage import usage_service as svc
+from ..core.deps import ROLE_DEVELOPER, current_role, current_user, get_now, get_session, get_settings, require_developer
+from ..core.schemas_common import ERR_COMMON, _err
+from ..usage.schemas_usage import (ExamCompareOut, ExamUsageOut, FigureRedrawUsageOut, LedgerOut, PricesOut, TodayUsageOut,
                              UserUsageOut)
-from ..settings import Settings
+from ..core.settings import Settings
 
 router = APIRouter()
 

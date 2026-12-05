@@ -10,8 +10,8 @@ from unittest import mock
 from fastapi.testclient import TestClient
 
 from app.api.main import create_app
-from app.api.service import safe_filename
-from app.api.settings import Settings
+from app.api.worksheets.hwpx_export import safe_filename
+from app.api.core.settings import Settings
 from app.export.hwpx import InternalValidationError
 from app.export.hwpx.validate import validate_package
 
@@ -207,7 +207,7 @@ class ErrorMapping(unittest.TestCase):
         self.assertIn("X-Request-Id", r.headers)
 
     def test_internal_error_returns_no_file_and_hides_details(self):
-        with mock.patch("app.api.service.export_hwpx", side_effect=InternalValidationError(["secret detail"])):
+        with mock.patch("app.api.worksheets.hwpx_export.export_hwpx", side_effect=InternalValidationError(["secret detail"])):
             with self.assertLogs("sheet_forge.api", level="ERROR"):
                 r = client().post("/exports", json={"problems": [prob()]})
         self.assertEqual((r.status_code, err(r)["code"]), (500, "INTERNAL_ERROR"))

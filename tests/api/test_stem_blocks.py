@@ -1,11 +1,11 @@
 """4단계: stem의 box·table 블록 — 검증·저장 모양·조각 경로·요약·수정 통계·스키마 직렬화. DB 없음."""
 import unittest
 
-from app.api import edit_stats, problem_logic as pl
-from app.api.errors import ApiError
-from app.api.schemas import ContentIn
-from app.api.schemas_problem import ContentOut
-from app.api.schemas_web import ContentPutBody
+from app.api.problems import edit_stats, problem_logic as pl
+from app.api.core.errors import ApiError
+from app.api.problems.schemas_content import ContentIn
+from app.api.problems.schemas_problem import ContentOut
+from app.api.exams.schemas_web import ContentPutBody
 
 
 def t(v):
@@ -100,7 +100,7 @@ class Normalize(unittest.TestCase):
             self.norm(content(box([t("x" * (pl.MAX_TEXT + 1))])))
 
     def test_limits(self):
-        from app.api import stem_blocks as sb
+        from app.api.problems import stem_blocks as sb
         with self.assertRaises(ApiError):
             self.norm(content(box(*[[t("a")]] * (sb.MAX_BOX_LINES + 1))))
         with self.assertRaises(ApiError):

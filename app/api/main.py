@@ -16,10 +16,10 @@ from ..auth.mail import Mailer
 from ..db.database import Database
 from ..storage.images import build_store
 from ..export.hwpx.template import Template
-from .errors import register_error_handlers
+from .core.errors import register_error_handlers
 from .routers import auth, exams, exports, health, home, images, me, pages, presets, problems, trash, usage, worksheet_export, worksheet_tools, worksheets
-from .serialize import API_PREFIX
-from .settings import Settings
+from .core.serialize import API_PREFIX
+from .core.settings import Settings
 
 log = logging.getLogger("sheet_forge.api")
 _RID_OK = re.compile(r"^[A-Za-z0-9._-]{1,64}$")

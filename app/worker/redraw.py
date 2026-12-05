@@ -17,8 +17,8 @@ from sqlalchemy import select
 
 from ..db.ids import new_id
 from ..db.models import Problem, Segment
-from ..api.figure_erase import figure_source_ref
-from ..api.quota import refund_redraw
+from ..api.problems.figure_erase import figure_source_ref
+from ..api.usage.quota import refund_redraw
 from ..recognition import meter
 from ..recognition.ports import LlmError
 from ..recognition.usage import record_job_usage

@@ -10,8 +10,8 @@ from sqlalchemy import text
 
 import tests.api.test_b3 as b3
 from app.api.main import create_app
-from app.api.settings import Settings
-from app.api.worksheet_tools import figure_missing
+from app.api.core.settings import Settings
+from app.api.worksheets.worksheet_tools import figure_missing
 from app.db.database import Database
 from app.storage.images import MemoryImageStore
 

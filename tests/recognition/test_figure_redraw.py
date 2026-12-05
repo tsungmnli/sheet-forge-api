@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from app.api.settings import Settings
+from app.api.core.settings import Settings
 from app.recognition import meter
 from app.recognition.llm.client import GeminiClient
 from app.recognition.llm.figure_redraw import MAX_MEMO, build_prompt, load_prompt, redraw

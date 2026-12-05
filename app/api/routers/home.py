@@ -2,9 +2,9 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from .. import home_service as svc
-from ..deps import current_user, get_session
-from ..schemas_home import HomeOut, StudentsOut
+from ..home import home_service as svc
+from ..core.deps import current_user, get_session
+from ..home.schemas_home import HomeOut, StudentsOut
 
 router = APIRouter()
 

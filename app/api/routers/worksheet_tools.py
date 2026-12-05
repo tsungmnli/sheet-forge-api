@@ -5,8 +5,8 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from .. import worksheet_tools as svc
-from ..deps import current_user, get_session
+from ..worksheets import worksheet_tools as svc
+from ..core.deps import current_user, get_session
 
 router = APIRouter()
 

@@ -5,7 +5,7 @@ import uuid
 from pathlib import Path
 from unittest import mock
 
-from app.api.usage_summary import build_exam_usage
+from app.api.usage.usage_summary import build_exam_usage
 
 TEST_URL = os.environ.get("SHEET_FORGE_TEST_DATABASE_URL", "")
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -62,7 +62,7 @@ class EndpointTest(unittest.TestCase):
         from fastapi.testclient import TestClient
 
         from app.api.main import create_app
-        from app.api.settings import Settings
+        from app.api.core.settings import Settings
         from app.db.ids import new_id
         from app.db.models import Exam, Page
         from app.recognition.usage import record_usage

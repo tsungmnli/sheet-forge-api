@@ -5,7 +5,7 @@ import unittest
 
 from PIL import Image
 
-from app.api.settings import Settings
+from app.api.core.settings import Settings
 from app.recognition.factory import READ_MAX_OUTPUT, build_recognizer, thinking_extra
 from app.recognition.fake import FakeRecognizer
 from app.recognition.llm.recognizer import RealRecognizer

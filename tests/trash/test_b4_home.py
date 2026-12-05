@@ -4,7 +4,7 @@ import unittest
 from fastapi.testclient import TestClient
 
 from app.api.main import create_app
-from app.api.settings import Settings
+from app.api.core.settings import Settings
 from tests.trash.test_b4_trash_list import TEST_URL, TrashListTest as _Base
 
 

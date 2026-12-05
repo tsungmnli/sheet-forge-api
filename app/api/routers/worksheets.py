@@ -2,11 +2,11 @@
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
-from .. import worksheet_service as svc
-from ..concurrency import etag, require_if_match
-from ..deps import current_user, get_session, get_settings
-from ..schemas_ws import (ProblemIdsIn, WorksheetCreateIn, WorksheetListOut, WorksheetOut, WorksheetPatchIn)
-from ..settings import Settings
+from ..worksheets import worksheet_service as svc
+from ..core.concurrency import etag, require_if_match
+from ..core.deps import current_user, get_session, get_settings
+from ..worksheets.schemas_ws import (ProblemIdsIn, WorksheetCreateIn, WorksheetListOut, WorksheetOut, WorksheetPatchIn)
+from ..core.settings import Settings
 
 router = APIRouter()
 

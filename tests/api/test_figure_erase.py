@@ -4,8 +4,8 @@ import io
 import pytest
 from PIL import Image
 
-from app.api.errors import ApiError
-from app.api.figure_erase import erase_base_ref, prepare_erased
+from app.api.core.errors import ApiError
+from app.api.problems.figure_erase import erase_base_ref, prepare_erased
 
 
 def _png(size, mode="L", color=255):

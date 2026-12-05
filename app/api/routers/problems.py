@@ -7,21 +7,21 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from .. import figure_redraw_service as redraw_svc
-from .. import problem_service as svc
-from .. import quota
-from ..concurrency import etag, require_if_match
-from ..deps import current_user, get_now, get_session, get_settings, get_store, require_developer
-from ..errors import ApiError
+from ..problems import figure_redraw_service as redraw_svc
+from ..problems import problem_service as svc
+from ..usage import quota
+from ..core.concurrency import etag, require_if_match
+from ..core.deps import current_user, get_now, get_session, get_settings, get_store, require_developer
+from ..core.errors import ApiError
 from ...recognition.factory import build_cleaner
-from ..problem_logic import check_math
-from ..schemas_misc import MathCheckOut
-from ..schemas_problem import (ERR_COMMON, ERR_LOCKED, ERR_WRITE, ETAG_HEADER, NeighborsOut, ProblemOut, _err,
+from ..problems.problem_logic import check_math
+from ..problems.schemas_math import MathCheckOut
+from ..problems.schemas_problem import (ERR_COMMON, ERR_LOCKED, ERR_WRITE, ETAG_HEADER, NeighborsOut, ProblemOut, _err,
                                ok)
-from ..schemas_web import (ChoiceSplitIn, ContentPutIn, FigureAddIn, FigureCleanLevelIn, FigureEraseColorsIn, FigureRedrawIn,
+from ..exams.schemas_web import (ChoiceSplitIn, ContentPutIn, FigureAddIn, FigureCleanLevelIn, FigureEraseColorsIn, FigureRedrawIn,
                            FigureRegionIn)
-from ..schemas_usage import RedrawPromptOut
-from ..settings import Settings
+from ..usage.schemas_usage import RedrawPromptOut
+from ..core.settings import Settings
 
 router = APIRouter()
 
