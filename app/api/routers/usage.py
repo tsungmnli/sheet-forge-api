@@ -2,14 +2,20 @@
 from datetime import datetime, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..usage import usage_service as svc
-from ..core.deps import ROLE_DEVELOPER, current_role, current_user, get_now, get_session, get_settings, require_developer
+from ...db.ids import is_valid_id
+from ...db.models import Problem
+from ..core.deps import (ROLE_DEVELOPER, current_role, current_user, get_now, get_session, get_settings, get_store,
+                         require_developer)
+from ..core.errors import ApiError
 from ..core.schemas_common import ERR_COMMON, _err
+from ..usage.edit_cases import build_cases, mark_ignored, mark_resolved
 from ..usage.edit_report import build_report
-from ..usage.schemas_usage import (EditReportOut, ExamCompareOut, ExamUsageOut, FigureRedrawUsageOut, LedgerOut, PricesOut, TodayUsageOut,
+from ..usage.schemas_usage import (EditCasesOut, EditIgnoreIn, EditReportOut, EditResolveIn, EditResolveOut, ExamCompareOut, ExamUsageOut, FigureRedrawUsageOut, LedgerOut, PricesOut, TodayUsageOut,
                              UserUsageOut)
 from ..core.settings import Settings
 
@@ -82,6 +88,55 @@ def get_edit_report(days: int | None = Query(None, ge=1, le=3650), owner: str = 
     days를 빼면 전체 기간이다. 모든 계정을 합친 숫자만 나오고 문제 내용·계정은 없다. ai_bbox·converted는 기능이 들어간 뒤 만든 것부터 있다."""
     since = now - timedelta(days=days) if days else None
     return build_report(session, since)
+
+
+@router.get("/usage/edits/cases", response_model=EditCasesOut, responses=_FORBIDDEN)
+def get_edit_cases(days: int | None = Query(None, ge=1, le=3650), pattern: str | None = Query(None, max_length=20),
+                   prompt: str | None = Query(None, max_length=40), page: int = Query(1, ge=1),
+                   page_size: int = Query(10, ge=1, le=50), resolved: Literal["hide", "all"] = Query("hide"),
+                   origin: Literal["ai", "manual", "unknown"] | None = Query(None),
+                   owner: str = Depends(require_developer), session: Session = Depends(get_session),
+                   now: datetime = Depends(get_now)):
+    """개발자 전용(아니면 403): 선생님이 고친 사례. AI가 읽은 결과와 확인한 결과를 비교해 바뀐 구간마다 패턴을 붙인다.
+    patterns는 살펴본 전체(최근 확인 문제 최대 3000개)의 패턴별 건수, problems는 pattern을 가진 문제를 문제 단위로 묶어 page_size개씩 준다.
+    resolved=hide(기본)면 프롬프트에 반영했다고 표시한 구간은 뺀다. all이면 resolved 표시를 달아 함께 준다.
+    origin으로 칸 출처(ai | manual | unknown)를 거른다. 문제마다 segment_origin이 붙는다.
+    모든 계정이 대상이고 문제 내용이 나온다. 확인한 문제만 본다."""
+    return build_cases(session, now - timedelta(days=days) if days else None, pattern, prompt, page, page_size, resolved, origin)
+
+
+@router.get("/usage/edits/crop/{ref}", responses={**_FORBIDDEN, 404: _err("사진 없음 (NOT_FOUND)")})
+def get_edit_crop(ref: str, request: Request, owner: str = Depends(require_developer),
+                  session: Session = Depends(get_session), store=Depends(get_store)):
+    """개발자 전용(아니면 403): 수정 사례에 붙은 문제 사진(crop). 모든 계정의 살아 있는 문제 것이 열린다(소유자 확인 없음)."""
+    if not is_valid_id(ref, "img"):
+        raise ApiError(404, "NOT_FOUND")
+    if session.execute(select(Problem.id).where(Problem.deleted_at.is_(None), Problem.crop_ref == ref).limit(1)).first() is None:
+        raise ApiError(404, "NOT_FOUND")
+    cache, tag = "private, max-age=86400, immutable", f'"{ref}"'   # ref는 한 번 만들면 바뀌지 않는다
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers={"ETag": tag, "Cache-Control": cache})
+    obj = store.get(ref)
+    if obj is None:
+        raise ApiError(404, "NOT_FOUND")
+    return Response(obj[0], media_type=obj[1], headers={"ETag": tag, "Cache-Control": cache})
+
+
+@router.post("/usage/edits/cases/resolved", response_model=EditResolveOut, responses=_FORBIDDEN)
+def post_edit_cases_resolved(body: EditResolveIn, owner: str = Depends(require_developer),
+                             session: Session = Depends(get_session)):
+    """개발자 전용(아니면 403): 문제별 사례(idxs)를 "프롬프트에 반영 완료"로 표시한다(resolved=false면 표시를 푼다).
+    patterns는 옛 방식(그 문제의 같은 패턴 사례가 모두 걸린다)이라 화면은 idxs를 쓴다. 옛 방식으로 표시된 것도 계속 읽힌다.
+    표시한 뒤 그 문제를 다시 고치면(updated_at이 바뀌면) 표시는 저절로 풀려 다시 사례에 나온다."""
+    return {"updated": mark_resolved(session, body.items, body.resolved)}
+
+
+@router.post("/usage/edits/cases/ignored", response_model=EditResolveOut, responses=_FORBIDDEN)
+def post_edit_cases_ignored(body: EditIgnoreIn, owner: str = Depends(require_developer),
+                            session: Session = Depends(get_session)):
+    """개발자 전용(아니면 403): 선생님이 잘못 고친 사례(idx)를 제외한다(ignored=false면 제외를 푼다). 기본 조회에서 빠진다.
+    제외한 뒤 그 문제를 다시 고치면(updated_at이 바뀌면) 표시는 저절로 풀린다."""
+    return {"updated": mark_ignored(session, body.items, body.ignored)}
 
 
 def ledger_filters(since: datetime | None = Query(None, description="이 시각부터(포함). ISO 8601"),

@@ -90,7 +90,7 @@ def handle_page_process(db, store, processor, job: jobs.ClaimedJob) -> None:
             for i, d in enumerate(result.segments):
                 s.add(Segment(id=new_id("seg"), owner_id=page.owner_id, page_id=page.id, exam_id=page.exam_id,
                               position=i, bbox=[float(v) for v in d.bbox], number=d.number, kind=d.kind,
-                              ai_bbox=[float(v) for v in d.bbox]))
+                              ai_bbox=[float(v) for v in d.bbox], origin="ai"))
         s.commit()
     if old_corrected and old_corrected not in (original_ref, corrected_ref):  # 다시 보정: 예전 보정본 치우기
         try:

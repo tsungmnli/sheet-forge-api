@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ...db.models import Problem, Segment
+from ..problems.edit_stats import ALL_KINDS
 
 KINDS = ("text", "math", "choices", "paragraphs")
 # 겹침 비율 구간(위에서부터 처음 맞는 구간). key는 화면이 색을 고를 때 쓴다.
@@ -51,7 +52,7 @@ def _problems(session: Session, since: datetime | None) -> dict:
     done = [e for e in edits if e]
     conv = [e["converted"] for e in done if e.get("converted")]
     return {"read": len(edits), "confirmed": len(done),
-            "touched": sum(1 for e in done if any(e["edited"].get(k, 0) for k in KINDS)),
+            "touched": sum(1 for e in done if any(e["edited"].get(k, 0) for k in ALL_KINDS)),
             "kinds": [{"kind": k, "edited": sum(e["edited"].get(k, 0) for e in done),
                        "of": sum(e["of"].get(k, 0) for e in done)} for k in KINDS],
             "converted": {"problems": len(conv),

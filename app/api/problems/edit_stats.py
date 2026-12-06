@@ -10,7 +10,9 @@ from difflib import SequenceMatcher
 
 from .stem_blocks import block_groups
 
-KINDS = ("text", "math", "choices", "paragraphs")
+KINDS = ("text", "math", "choices", "paragraphs")   # 화면에 나오는 종류(그대로)
+EXTRA = ("blank", "image", "blocks")                  # 화면 밖 집계: 빈칸·그림 조각, 블록 구조(종류·상자 제목) 바뀜
+ALL_KINDS = KINDS + EXTRA
 _PARA = "paragraphs"
 
 
@@ -47,12 +49,21 @@ def _diff(a: list, b: list, kind_of, conv: Counter | None = None) -> Counter:
             continue
         ca = Counter(kind_of(x) for x in a[i1:i2])
         cb = Counter(kind_of(x) for x in b[j1:j2])
-        for k in set(ca) | set(cb):
+        kinds = set(ca) | set(cb)
+        if ca["blank"] != cb["blank"]:   # 글자↔빈칸으로 바뀐 구간은 글자가 아니라 빈칸으로만 센다
+            kinds.discard("text")
+        for k in kinds:
             edited[k] += max(ca[k], cb[k])
         if conv is not None:   # 같은 구간에서 수식이 글자로, 글자가 수식으로 바뀐 만큼
             conv["math_to_text"] += min(ca["math"], cb["text"])
             conv["text_to_math"] += min(ca["text"], cb["math"])
     return edited
+
+
+def _block_keys(content: dict) -> list:
+    """블록 종류(문단·소문항·상자·표)와 상자 제목. 글이 같아도 종류가 바뀌면 달라진다."""
+    return [((b.get("type") or "paragraph"), _norm(b.get("title")) if b.get("type") == "box" else "")
+            for b in content.get("stem") or []]
 
 
 def count_edits(recognized: dict, content: dict) -> dict:
@@ -64,6 +75,10 @@ def count_edits(recognized: dict, content: dict) -> dict:
     xa, xb = _choice_keys(ra), _choice_keys(cb)
     edited.update(_diff(xa, xb, lambda x: "choices"))
     total["choices"] = len(xa)
-    shape = lambda c: {k: int(c.get(k, 0)) for k in KINDS}  # noqa: E731 - 키 모양을 항상 같게
+    ba, bb = _block_keys(ra), _block_keys(cb)
+    edited["blocks"] = sum(max(i2 - i1, j2 - j1) for op, i1, i2, j1, j2
+                           in SequenceMatcher(None, ba, bb, autojunk=False).get_opcodes() if op != "equal")
+    total["blocks"] = len(ba)
+    shape = lambda c: {k: int(c.get(k, 0)) for k in ALL_KINDS}  # noqa: E731 - 키 모양을 항상 같게
     return {"edited": shape(edited), "of": shape(total),
             "converted": {k: int(conv.get(k, 0)) for k in ("math_to_text", "text_to_math")}}

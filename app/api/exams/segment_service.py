@@ -109,7 +109,7 @@ def replace_segments(session, owner: str, page_id: str, items: list) -> dict:
                 s.kind = item.kind
         else:
             session.add(Segment(id=new_id("seg"), owner_id=owner, page_id=page_id, exam_id=page.exam_id,
-                                position=pos, bbox=box, number=item.number, kind=item.kind))
+                                position=pos, bbox=box, number=item.number, kind=item.kind, origin="manual"))
     touch_exam(session, page.exam_id)
     session.commit()
     segs = session.execute(select(Segment).where(Segment.page_id == page_id, Segment.deleted_at.is_(None))

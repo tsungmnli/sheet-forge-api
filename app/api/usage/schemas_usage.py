@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 
 
 class TokenTotalOut(BaseModel):
@@ -267,3 +267,86 @@ class EditReportOut(BaseModel):
     since: datetime | None
     segments: EditSegmentsOut
     problems: EditProblemsOut
+
+
+class EditCaseOut(BaseModel):
+    pattern: str                  # text→blank | blank→text | text→math | math→text | math_split | math_merge | math_boundary | space_fix | points_moved | para_split | para_merge | text_moved | ai_missed | ai_extra | math_edit | text_edit | mixed_edit | block_type | choice_split | choice_merge | choice_edit | other
+    where: str                    # stem/<블록 번호> 또는 choices/<번호>
+    block: str                    # 블록 종류
+    label: bool                   # 바뀐 글이 (가)·①·1. 같은 번호·라벨
+    chars: int | None = None      # math_edit·text_edit에서 달라진 글자 수
+    diff: dict | None = None      # 바뀐 곳만 {pre, b, a, post}(표시용 문자열, 수식은 $…$). 한쪽이 비면 null
+    before: list[dict]            # AI가 읽은 조각 [{t, v}]
+    after: list[dict]             # 선생님이 확인한 조각
+    moved_to: dict | None = None  # text_moved만: 도착 쪽 {where, block, segs}(출발 쪽은 위 segs)
+    segs: list[dict] = []         # 화면용 diff 조각 [{k: eq|del|add, t: text|math|blank|image|br|space|cut, v}] (공백은 비교에서 뺌, 띄어쓰기만 다르면 space 표시)
+    ctx_before: str               # 고친 곳 앞 조각 3개(확인한 쪽 기준, 빈칸은 □)
+    ctx_after: str
+    resolved: bool = False        # 프롬프트에 반영했다고 표시한 사례(옛 패턴 표시 포함. 그 뒤 문제가 바뀌었으면 false)
+    ignored: bool = False         # 선생님 실수로 보고 제외한 사례
+    idx: int = 0                  # 이 문제 사례 목록에서의 자리(제외 표시에 쓴다)
+
+
+class EditPatternOut(BaseModel):
+    pattern: str
+    count: int                    # 바뀐 구간 수
+    problems: int                 # 그 패턴이 있는 문제 수
+    by_prompt: dict[str, int]     # 읽기 프롬프트 버전별 구간 수
+
+
+class EditProblemCasesOut(BaseModel):
+    problem_id: str
+    exam_id: str
+    crop_ref: str | None          # 원본 사진 crop
+    crop_url: str | None = None   # 개발자 전용 crop 이미지 주소(GET /usage/edits/crop/{ref})
+    updated_at: datetime
+    model: str | None
+    prompt: str | None            # 읽기 프롬프트 버전(ocr_meta.prompt)
+    repair_prompt: str | None
+    tier: str | None
+    segment_origin: str | None = None   # 칸 출처: ai(AI가 잡음) | manual(직접 추가) | null(옛 칸 등 모름)
+    cases: list[EditCaseOut]      # 이 문제에서 바뀐 구간 전부(pattern으로 걸러도 같은 문제의 다른 사례는 함께 나온다)
+
+
+class EditCasesOut(BaseModel):
+    since: datetime | None
+    scanned: int                  # 살펴본 확인 문제 수(최근순, 최대 3000)
+    truncated: bool               # 3000을 넘어 오래된 것을 뺐는지
+    patterns: list[EditPatternOut]  # 구간 수 많은 순. prompt로 거른 살펴본 전체(pattern과 무관)
+    resolved_cases: int           # 살펴본 전체(prompt로 거른)에서 반영 완료로 표시된 구간 수
+    ignored_cases: int            # 그중 반영 완료는 아니고 선생님 실수로 제외된 구간 수
+    total_problems: int           # pattern·prompt·resolved에 맞는 문제 수
+    page: int
+    page_size: int
+    problems: list[EditProblemCasesOut]
+
+
+class EditResolveItemIn(BaseModel):
+    problem_id: str = Field(max_length=40)
+    idxs: list[int] = Field(default_factory=list, max_length=100)       # 사례(idx) 단위(권장)
+    patterns: list[str] = Field(default_factory=list, max_length=30)    # 옛 방식: 패턴 단위(그 문제의 같은 패턴 사례가 모두 걸린다)
+
+    @model_validator(mode="after")
+    def _need_one(self):
+        if not self.idxs and not self.patterns:
+            raise ValueError("idxs 또는 patterns 중 하나는 있어야 합니다")
+        return self
+
+
+class EditResolveIn(BaseModel):
+    items: list[EditResolveItemIn] = Field(min_length=1, max_length=50)
+    resolved: bool = True         # false면 반영 완료 표시를 푼다
+
+
+class EditResolveOut(BaseModel):
+    updated: int                  # 처리한 문제 수(없거나 확인하지 않은 문제는 건너뜀)
+
+
+class EditIgnoreItemIn(BaseModel):
+    problem_id: str = Field(max_length=40)
+    idxs: list[int] = Field(min_length=1, max_length=100)
+
+
+class EditIgnoreIn(BaseModel):
+    items: list[EditIgnoreItemIn] = Field(min_length=1, max_length=50)
+    ignored: bool = True          # false면 제외를 푼다

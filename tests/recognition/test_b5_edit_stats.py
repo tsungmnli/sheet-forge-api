@@ -24,8 +24,8 @@ REC = {
 class CountEditsTest(unittest.TestCase):
     def test_no_change(self):
         r = count_edits(REC, copy.deepcopy(REC))
-        self.assertEqual(r["edited"], {"text": 0, "math": 0, "choices": 0, "paragraphs": 0})
-        self.assertEqual(r["of"], {"text": 2, "math": 1, "choices": 2, "paragraphs": 0})
+        self.assertEqual(r["edited"], {"text": 0, "math": 0, "choices": 0, "paragraphs": 0, "blank": 0, "image": 0, "blocks": 0})
+        self.assertEqual(r["of"], {"text": 2, "math": 1, "choices": 2, "paragraphs": 0, "blank": 0, "image": 0, "blocks": 1})
 
     def test_whitespace_only_is_not_an_edit(self):
         c = copy.deepcopy(REC)

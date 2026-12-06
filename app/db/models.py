@@ -41,6 +41,7 @@ class Segment(CommonColumns, Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False)           # 읽는 순서
     bbox: Mapped[list] = mapped_column(JSONB, nullable=False)                # [x0, y0, x1, y1], 보정본 기준 0~1
     ai_bbox: Mapped[list | None] = mapped_column(JSONB, nullable=True)      # AI가 처음 잡은 영역(고치기 전). 직접 추가한 칸·옛 칸은 null
+    origin: Mapped[str | None] = mapped_column(String(10), nullable=True)   # ai(AI가 잡음) | manual(선생님이 직접 추가) | null(옛 칸 등 모름)
     number: Mapped[str | None] = mapped_column(String(20), nullable=True)
     kind: Mapped[str | None] = mapped_column(String(10), nullable=True)   # essay | normal | null(모름). 번호와 따로 둔다
     marked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
@@ -80,6 +81,7 @@ class Problem(CommonColumns, Base):
     recognized: Mapped[dict | None] = mapped_column(JSONB, nullable=True)     # 처음 읽은 결과(되돌리기용, 응답에 싣지 않음)
     ocr_meta: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     crop_ref: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    edit_resolved: Mapped[dict | None] = mapped_column(JSONB, nullable=True)  # 개발자가 프롬프트에 반영했다고 표시한 수정 패턴(수정 사례용)
     search_text: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     __table_args__ = (
         Index("uq_problems_segment_alive", "segment_id", unique=True, postgresql_where=text("deleted_at IS NULL")),
