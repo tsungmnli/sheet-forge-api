@@ -2,6 +2,7 @@
 recognized(기계가 읽은 결과)와 content(선생님이 확인한 내용)를 조각 단위로 비교한다.
 - stem: 문단 안의 text·math 조각을 순서대로 늘어놓고(문단 사이에는 구분 표시) 비교한다. 바뀐 구간마다 종류별로 센다.
 - choices: 선택지 하나를 한 조각으로 보고 비교한다.
+- 수식↔글자 전환 횟수(converted)도 센다. 바뀐 구간 안에서 수식이 줄고 글자가 는 만큼(반대도 같게)이며, 대략적인 값이다.
 - 결과는 숫자뿐이다(문제 내용·글자 없음). 공백 차이는 같은 것으로 본다.
 - 그림은 서버가 관리하고 recognized에 없어 세지 않는다."""
 from collections import Counter
@@ -39,7 +40,7 @@ def _choice_keys(content: dict) -> list:
     return [tuple(_tok(i) for i in (item or [])) for item in items]
 
 
-def _diff(a: list, b: list, kind_of) -> Counter:
+def _diff(a: list, b: list, kind_of, conv: Counter | None = None) -> Counter:
     edited = Counter()
     for op, i1, i2, j1, j2 in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
         if op == "equal":
@@ -48,16 +49,21 @@ def _diff(a: list, b: list, kind_of) -> Counter:
         cb = Counter(kind_of(x) for x in b[j1:j2])
         for k in set(ca) | set(cb):
             edited[k] += max(ca[k], cb[k])
+        if conv is not None:   # 같은 구간에서 수식이 글자로, 글자가 수식으로 바뀐 만큼
+            conv["math_to_text"] += min(ca["math"], cb["text"])
+            conv["text_to_math"] += min(ca["text"], cb["math"])
     return edited
 
 
 def count_edits(recognized: dict, content: dict) -> dict:
     ra, cb = recognized or {}, content or {}
     sa, sb = _stem_tokens(ra), _stem_tokens(cb)
-    edited = _diff(sa, sb, lambda x: x[0])
+    conv = Counter()
+    edited = _diff(sa, sb, lambda x: x[0], conv)
     total = Counter(x[0] for x in sa)
     xa, xb = _choice_keys(ra), _choice_keys(cb)
     edited.update(_diff(xa, xb, lambda x: "choices"))
     total["choices"] = len(xa)
     shape = lambda c: {k: int(c.get(k, 0)) for k in KINDS}  # noqa: E731 - 키 모양을 항상 같게
-    return {"edited": shape(edited), "of": shape(total)}
+    return {"edited": shape(edited), "of": shape(total),
+            "converted": {k: int(conv.get(k, 0)) for k in ("math_to_text", "text_to_math")}}

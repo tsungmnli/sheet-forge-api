@@ -8,6 +8,7 @@ from ..core.errors import ApiError
 from ..core.pagination import decode_cursor, encode_cursor
 from ..core.repo import alive, soft_delete
 from ..core.serialize import POLL_MS, exam_out, is_active, page_detail, page_out
+from ..problems.crop_stale import REREAD_UNITS, has_work_to_lose, stale_rows
 
 
 def _exam_query(owner: str):
@@ -130,7 +131,10 @@ def get_page_detail(session, owner: str, page_id: str) -> dict:
     page, picked = row
     segs = session.execute(select(Segment).where(Segment.page_id == page_id, Segment.deleted_at.is_(None))
                            .order_by(Segment.position, Segment.id)).scalars().all()
-    return page_detail(page, picked, segs)
+    # 영역을 고쳐서 원본이 옛 범위로 남은 문제(작업실의 '다시 읽기' 안내용)와, 그중 다시 읽으면 고친 내용을 잃는 문제 수
+    stale = stale_rows(session, owner, page_id)
+    return page_detail(page, picked, segs, [s.id for _, s in stale], sum(1 for p, _ in stale if has_work_to_lose(p)),
+                       len(stale) * REREAD_UNITS)
 
 
 def reorder_pages(session, owner: str, exam_id: str, page_ids: list) -> dict:

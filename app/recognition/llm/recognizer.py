@@ -11,7 +11,7 @@ from ..ports import LlmError, LlmLimits, ReadResult
 from . import math_repair
 from .blocks import inlines_of, iter_inlines
 from .check import check_math
-from .content import count_clamped, to_content
+from .content import count_clamped, count_soft_breaks, to_content
 from .read import PROMPT_VERSION as READ_PROMPT, READ_LONG_SIDE, ReadParseError, read_crop
 
 HIGH_LONG_SIDE = 1400
@@ -113,5 +113,8 @@ class RealRecognizer:
         clamped = count_clamped(obj)
         if clamped:
             meta["clamped_blocks"] = clamped   # 한계를 넘어 잘린 상자·표 수(없으면 키 없음)
+        soft = count_soft_breaks(obj)
+        if soft:
+            meta["soft_breaks"] = soft   # 문장이 이어진 줄바꿈을 공백으로 이은 자리 수(없으면 키 없음)
         meta["usage"] = usage
         return ReadResult(content=to_content(obj), meta=meta, points=obj.get("points"), figures=figures)

@@ -3,6 +3,7 @@
 상태를 바꾸는 함수는 행을 FOR UPDATE로 잠근 채 version·status를 확인하고 바꾼다(작업자·다른 탭과 겹쳐도 안전).
 """
 import copy
+import logging
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import and_, select
@@ -12,6 +13,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from ...db.ids import new_id
 from ...db.models import Page, Problem, ReadUsage, Segment
 from ...jobs import enqueue
+from ...export.hwpx.list_marks import list_marks
+from .crop_stale import REREAD_UNITS, is_stale, stale_rows
 from .edit_stats import count_edits
 from ..core.errors import ApiError
 from ..core.clock import kst_today
@@ -96,6 +99,15 @@ def _with_choice_urls(content):
     return {**content, "choices": {**content["choices"], "items": new}}
 
 
+def _export_marks(content: dict) -> list:
+    """한글로 내보낼 때 목록이 되는 문단. 표시용이라 계산이 실패해도 문제 화면은 열려야 한다(로그만 남긴다)."""
+    try:
+        return list_marks(content)
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("list_marks failed")
+        return []
+
+
 def problem_view(session, p: Problem) -> dict:
     seg = session.get(Segment, p.segment_id)
     hints, blockers, has = analyze(p.content, p.ocr_meta)
@@ -103,9 +115,9 @@ def problem_view(session, p: Problem) -> dict:
         blockers = [{"path": "", "code": "EMPTY_PROBLEM", "message": friendly("EMPTY_PROBLEM")}] + blockers
     return {"id": p.id, "exam_id": p.exam_id, "status": p.status, "version": p.version,
             "source": {"page_id": seg.page_id, "segment_id": seg.id, "bbox": list(seg.bbox), "number": seg.number,
-                       "kind": seg.kind, "crop_url": image_url(p.crop_ref)},
+                       "kind": seg.kind, "crop_url": image_url(p.crop_ref), "crop_stale": is_stale(p, seg)},
             "content": _with_choice_urls(p.content), "points": p.points, "ocr": {"has_recognized": p.recognized is not None},
-            "hints": hints,
+            "hints": hints, "export_marks": _export_marks(p.content),
             "removed_figures": (p.ocr_meta or {}).get("removed_figures") or [],
             "fail_reason": _fail_reason(p),
             "checks": {"can_confirm": p.status in EDITABLE and not blockers, "blockers": blockers},
@@ -296,7 +308,7 @@ def reread(session, owner: str, pid: str, settings, now) -> dict:
     p = _load(session, owner, pid, lock=True)
     if p.status == "recognizing":
         raise ApiError(409, "PROBLEM_BUSY")
-    consume_reads(session, owner, 2, settings.daily_read_limit, now)  # 다시 읽기는 2배 가중
+    consume_reads(session, owner, REREAD_UNITS, settings.daily_read_limit, now)  # 다시 읽기는 2배 가중
     _clear_fail(p)
     p.status = "recognizing"
     _bump(p)
@@ -304,6 +316,30 @@ def reread(session, owner: str, pid: str, settings, now) -> dict:
     touch_exam(session, p.exam_id)
     session.commit()
     return problem_view(session, p)
+
+
+def reread_stale_page(session, owner: str, page_id: str, settings, now) -> dict:
+    """사진 작업실에서 칸 영역을 고친 문제를 한꺼번에 다시 읽는다. 문제마다 다시 읽기와 같이 읽기 한도를 2배로 쓴다."""
+    page = session.execute(select(Page).where(Page.id == page_id, *alive(Page, owner))).scalar_one_or_none()
+    if page is None:
+        raise ApiError(404, "NOT_FOUND")
+    ids = [p.id for p, _ in stale_rows(session, owner, page_id)]
+    if len(ids) > settings.max_read_batch:
+        raise ApiError(422, "TOO_MANY_SEGMENTS")
+    targets = session.execute(select(Problem).where(
+        Problem.id.in_(ids), Problem.deleted_at.is_(None), Problem.status != "recognizing")
+        .order_by(Problem.id).with_for_update()).scalars().all() if ids else []
+    if not targets:
+        return {"requested": 0, "problem_ids": [], "poll_after_ms": None}
+    consume_reads(session, owner, REREAD_UNITS * len(targets), settings.daily_read_limit, now)
+    for p in targets:
+        _clear_fail(p)
+        p.status = "recognizing"
+        _bump(p)
+        enqueue(session, owner, "problem_reread", "problem", p.id)
+    touch_exam(session, page.exam_id)
+    session.commit()
+    return {"requested": len(targets), "problem_ids": [p.id for p in targets], "poll_after_ms": POLL_MS}
 
 
 def delete_problem(session, owner: str, pid: str, unpick: bool = False) -> None:

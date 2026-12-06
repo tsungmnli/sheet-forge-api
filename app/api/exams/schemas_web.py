@@ -89,6 +89,15 @@ class PageDetailOut(PageOut):
     image: ImageOut
     correction: dict | None = None
     segments: list[SegmentOut]
+    stale_segment_ids: list[str] = []   # 영역을 고쳐서 원본이 옛 범위인 문제의 칸(읽는 중인 문제는 뺀다)
+    stale_read_cost: int = 0            # 모두 다시 읽을 때 쓰는 읽기 한도(화면이 남은 횟수와 견줄 때 쓴다)
+    stale_edited_count: int = 0         # 그중 다시 읽으면 고친 내용·확인 완료를 잃는 문제 수(0이면 물어볼 필요가 없다)
+    poll_after_ms: int | None = None
+
+
+class PageRereadOut(BaseModel):
+    requested: int                      # 다시 읽기를 시작한 문제 수
+    problem_ids: list[str]
     poll_after_ms: int | None = None
 
 

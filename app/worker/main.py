@@ -89,7 +89,8 @@ def handle_page_process(db, store, processor, job: jobs.ClaimedJob) -> None:
         if not has_segments:  # 다시 실행해도 칸이 겹쳐 생기지 않게(멱등)
             for i, d in enumerate(result.segments):
                 s.add(Segment(id=new_id("seg"), owner_id=page.owner_id, page_id=page.id, exam_id=page.exam_id,
-                              position=i, bbox=[float(v) for v in d.bbox], number=d.number, kind=d.kind))
+                              position=i, bbox=[float(v) for v in d.bbox], number=d.number, kind=d.kind,
+                              ai_bbox=[float(v) for v in d.bbox]))
         s.commit()
     if old_corrected and old_corrected not in (original_ref, corrected_ref):  # 다시 보정: 예전 보정본 치우기
         try:

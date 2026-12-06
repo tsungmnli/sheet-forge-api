@@ -1,4 +1,5 @@
 """토큰 사용량 응답 모델."""
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel
@@ -225,3 +226,44 @@ class RedrawPromptOut(BaseModel):
     remaining_today: int
     estimate: RedrawEstimateOut
 
+
+
+class EditBucketOut(BaseModel):
+    key: str                      # same | high | mid | low | far
+    label: str
+    count: int
+
+
+class EditSegmentsOut(BaseModel):
+    ai_total: int                 # AI가 처음 잡은 칸(지운 칸 포함)
+    removed: int                  # 그중 선생님이 지운 칸
+    kept: int                     # 그중 남은 칸
+    buckets: list[EditBucketOut]  # 남은 칸의 AI 영역↔지금 영역 겹침 비율 구간(kept의 합)
+    no_ai: int                    # ai_bbox가 없는 칸(옛 칸·직접 추가한 칸)
+
+
+class EditKindOut(BaseModel):
+    kind: str                     # text | math | choices | paragraphs
+    edited: int
+    of: int
+
+
+class EditConvertedOut(BaseModel):
+    problems: int                 # 전환 횟수가 집계된 문제(A-1 이후 확인한 문제)
+    problems_with: int            # 그중 전환이 있었던 문제
+    math_to_text: int
+    text_to_math: int
+
+
+class EditProblemsOut(BaseModel):
+    read: int                     # 읽은 문제
+    confirmed: int                # 확인해서 고친 조각 수가 집계된 문제
+    touched: int                  # 그중 하나라도 고친 문제
+    kinds: list[EditKindOut]
+    converted: EditConvertedOut
+
+
+class EditReportOut(BaseModel):
+    since: datetime | None
+    segments: EditSegmentsOut
+    problems: EditProblemsOut

@@ -53,11 +53,13 @@ def page_out(page, picked) -> dict:
             "processing": processing_out(page.processing), "picked_count": int(picked), "version": page.version}
 
 
-def page_detail(page, picked, segments) -> dict:
+def page_detail(page, picked, segments, stale_segment_ids=None, stale_edited_count=0, stale_read_cost=0) -> dict:
     d = page_out(page, picked)
     d.update({"image": {"original_url": image_url(page.original_ref), "corrected_url": image_url(page.corrected_ref),
                         "width": page.width, "height": page.height},
               "correction": page.correction,
               "segments": [{"id": s.id, "bbox": list(s.bbox), "number": s.number, "kind": s.kind, "marked": s.marked} for s in segments],
+              "stale_segment_ids": list(stale_segment_ids or []), "stale_edited_count": int(stale_edited_count),
+              "stale_read_cost": int(stale_read_cost),
               "poll_after_ms": POLL_MS if is_active(page.processing) else None})
     return d

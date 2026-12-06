@@ -1,5 +1,5 @@
 """토큰 사용량·비용 조회."""
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 from ..usage import usage_service as svc
 from ..core.deps import ROLE_DEVELOPER, current_role, current_user, get_now, get_session, get_settings, require_developer
 from ..core.schemas_common import ERR_COMMON, _err
-from ..usage.schemas_usage import (ExamCompareOut, ExamUsageOut, FigureRedrawUsageOut, LedgerOut, PricesOut, TodayUsageOut,
+from ..usage.edit_report import build_report
+from ..usage.schemas_usage import (EditReportOut, ExamCompareOut, ExamUsageOut, FigureRedrawUsageOut, LedgerOut, PricesOut, TodayUsageOut,
                              UserUsageOut)
 from ..core.settings import Settings
 
@@ -72,6 +73,15 @@ def get_user_usage(days: int = Query(30, ge=1, le=365), limit: int = Query(100, 
     """개발자 전용(아니면 403): 최근 days일 계정(선생님)별 AI 사용량과 추정 비용(USD). 모든 계정이 대상이고, 비용 큰 순이다.
     단가를 모르는 모델은 unpriced에 따로 나오며 그만큼 total.cost_usd가 작다."""
     return svc.user_usage(session, settings, days, limit, now)
+
+
+@router.get("/usage/edits", response_model=EditReportOut, responses=_FORBIDDEN)
+def get_edit_report(days: int | None = Query(None, ge=1, le=3650), owner: str = Depends(require_developer),
+                    session: Session = Depends(get_session), now: datetime = Depends(get_now)):
+    """개발자 전용(아니면 403): 선생님이 고친 양. 영역은 AI가 처음 잡은 칸과 지금 칸의 겹침 비율, 내용은 조각 종류별 고친 비율과 수식↔글자 전환.
+    days를 빼면 전체 기간이다. 모든 계정을 합친 숫자만 나오고 문제 내용·계정은 없다. ai_bbox·converted는 기능이 들어간 뒤 만든 것부터 있다."""
+    since = now - timedelta(days=days) if days else None
+    return build_report(session, since)
 
 
 def ledger_filters(since: datetime | None = Query(None, description="이 시각부터(포함). ISO 8601"),

@@ -22,7 +22,7 @@ from ..storage.images import StorageError
 
 log = logging.getLogger("sheet_forge.worker")
 KINDS = ("problem_read", "problem_reread", "figure_clean")
-CROP_MARGIN = 0.01          # 문제 칸 크롭에 둘러 주는 여백(사진 폭·높이 비율)
+CROP_MARGIN = 0.0           # 문제 칸 크롭에 둘러 주는 여백(사진 폭·높이 비율). 선생님이 정한 칸 범위 그대로 자른다
 MAX_REGION_REDO = 3         # 정리 중 그림 범위가 바뀌어 다시 하는 최대 횟수
 
 CLEAN_LEVELS = (1, 2, 3, 4)   # 그림 정리 세기. 모두 미리 만들어 두고 사용자가 고른다(0 = 원본)
@@ -128,7 +128,8 @@ def handle_problem_read(db, store, recognizer, job, tier: str = "default") -> No
         p.recognized = {k: copy.deepcopy(v) for k, v in content.items() if k != "figures"}
         # 지운 그림 보관 목록은 다시 읽어도 남긴다
         removed = (p.ocr_meta or {}).get("removed_figures")
-        p.ocr_meta = {**dict(result.meta or {}), **({"removed_figures": removed} if removed else {})}
+        # crop_bbox: 이 크롭을 자른 칸 범위. 나중에 칸 영역을 고치면 원본이 옛 범위인 걸 알리는 기준이다
+        p.ocr_meta = {**dict(result.meta or {}), "crop_bbox": bbox, **({"removed_figures": removed} if removed else {})}
         p.crop_ref, p.status = crop_ref, "needs_review"
         _bump(p)
         for f in new_figs:

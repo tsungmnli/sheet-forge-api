@@ -40,6 +40,7 @@ class Segment(CommonColumns, Base):
     exam_id: Mapped[str] = mapped_column(String(40), ForeignKey("exams.id"), nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False)           # 읽는 순서
     bbox: Mapped[list] = mapped_column(JSONB, nullable=False)                # [x0, y0, x1, y1], 보정본 기준 0~1
+    ai_bbox: Mapped[list | None] = mapped_column(JSONB, nullable=True)      # AI가 처음 잡은 영역(고치기 전). 직접 추가한 칸·옛 칸은 null
     number: Mapped[str | None] = mapped_column(String(20), nullable=True)
     kind: Mapped[str | None] = mapped_column(String(10), nullable=True)   # essay | normal | null(모름). 번호와 따로 둔다
     marked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))

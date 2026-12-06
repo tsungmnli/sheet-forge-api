@@ -1,11 +1,11 @@
-"""B5-5c~: read_v24 프롬프트와 읽기 스키마의 box·table 블록 (LLM 호출 없음)."""
+"""B5-5c~: read_v25 프롬프트와 읽기 스키마의 box·table 블록 (LLM 호출 없음)."""
 from app.recognition.llm.read import PROMPT_PATH, PROMPT_VERSION, load_prompt
 from app.recognition.llm.schemas import READ_SCHEMA
 
 
 def test_prompt_version_and_placeholder():
-    assert PROMPT_VERSION == "read_v24"
-    assert PROMPT_PATH.name == "read_v24.md"
+    assert PROMPT_VERSION == "read_v25"
+    assert PROMPT_PATH.name == "read_v25.md"
     assert PROMPT_PATH.read_text(encoding="utf-8").count("{{VOCAB}}") == 1
     text = load_prompt()
     assert "{{VOCAB}}" not in text and "\r" not in text
@@ -57,3 +57,10 @@ def test_vocab_has_set_symbols_but_not_unrenderable_negations():
     for k in (r"\setminus", r"\subsetneq", r"\supseteq", r"\not\subset", r"\mid"):
         assert k in v
     assert r"\nsubset" not in v
+
+
+def test_prompt_limits_line_breaks_to_list_marker_paragraphs():
+    text = load_prompt()
+    assert "목록 표식 문단 안에서 수식 조각 앞뒤로 줄이 바뀌면" in text
+    assert "그 밖의 모든 문단에는" in text and "으로 내분하는 점의 좌표는" in text
+    assert "수식 조각 앞뒤에서 줄이 바뀌면 이웃한 text 조각" not in text   # v24의 넓은 예외 문장

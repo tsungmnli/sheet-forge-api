@@ -151,6 +151,7 @@ class ProblemSourceOut(BaseModel):
     number: str | None = None
     kind: Literal["essay", "normal"] | None = None
     crop_url: str | None = None
+    crop_stale: bool = False   # 원본을 자른 뒤에 칸 영역을 고쳤다(다시 읽기로 새 범위를 반영)
 
 
 class OcrOut(BaseModel):
@@ -161,6 +162,14 @@ class HintOut(BaseModel):
     path: str
     kind: Literal["low_confidence", "math_warning", "hwp_fix", "figure_choices"]
     message: str | None = None
+
+
+class ListMarkOut(BaseModel):
+    """한글로 내보낼 때 목록 번호가 되는 문단(웹이 표시만 한다). path는 그 문단의 첫 조각."""
+    path: str
+    kind: Literal["list"]
+    label: str = ""   # 사진에서 읽은 표식 글자: (i) 1. 가. ㄱ.
+    group: int        # 같은 목록은 같은 번호(1부터)
 
 
 class BlockerOut(BaseModel):
@@ -184,6 +193,7 @@ class ProblemOut(BaseModel):
     points: float | None = None
     ocr: OcrOut
     hints: list[HintOut]
+    export_marks: list[ListMarkOut] = []           # 한글로 내보낼 때 목록이 되는 문단(저장하지 않고 읽을 때마다 계산)
     removed_figures: list[RemovedFigureOut] = []   # 지웠지만 되살릴 수 있는 그림
     checks: ChecksOut
     fail_reason: str | None = None                 # 읽기에 실패했을 때만: 왜 실패했는지 쉬운 문장
