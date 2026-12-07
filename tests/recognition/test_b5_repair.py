@@ -144,7 +144,7 @@ class EssaySubquestionTest(unittest.TestCase):
         normalize_read(obj)
         inl = obj["stem"][0]["inlines"]
         self.assertEqual([i["t"] for i in inl], ["text"])
-        self.assertEqual(inl[0]["v"], "(1) 전체 학생 수를 구하시오. (3점)")
+        self.assertEqual(inl[0]["v"], "(1) 전체 학생 수를 구하시오.")
 
     def test_math_starting_a_normal_line_is_left_alone(self):
         obj = {"stem": [self._para({"t": "math", "v": None, "latex": "x+1"},
@@ -181,3 +181,37 @@ class EssaySubquestionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TailPointsTest(unittest.TestCase):
+    @staticmethod
+    def _t(v):
+        return {"t": "text", "v": v, "latex": None}
+
+    def _obj(self, *texts, points=None):
+        return {"stem": [{"type": "paragraph", "inlines": [self._t(t)]} for t in texts], "choices": None, "points": points}
+
+    def test_moves_tail_points_to_points(self):
+        obj = self._obj("상수의 값을 구하고, 그 과정을 논술하시오.(8.0점)")
+        normalize_read(obj)
+        self.assertEqual(obj["points"], 8.0)
+        self.assertEqual(obj["stem"][0]["inlines"][0]["v"], "상수의 값을 구하고, 그 과정을 논술하시오.")
+
+    def test_subquestion_points_are_removed_but_not_moved(self):
+        obj = self._obj("(1) 방정식을 구하시오. (3.0점)", "(2) 최댓값을 구하시오. (4.0점)", points=7)
+        normalize_read(obj)
+        self.assertEqual(obj["stem"][0]["inlines"][0]["v"], "(1) 방정식을 구하시오.")
+        self.assertEqual(obj["stem"][1]["inlines"][0]["v"], "(2) 최댓값을 구하시오.")
+        self.assertEqual(obj["points"], 7)
+
+    def test_tail_points_removed_even_when_points_disagree(self):
+        obj = self._obj("논술하시오. (7.0점)", points=5)
+        normalize_read(obj)
+        self.assertEqual(obj["stem"][0]["inlines"][0]["v"], "논술하시오.")
+        self.assertEqual(obj["points"], 5)
+
+    def test_inline_subquestions_are_split_and_points_removed(self):
+        obj = self._obj("(1) 방정식을 구하시오. (3점) (2) 최댓값을 구하시오. (4점)")
+        normalize_read(obj)
+        self.assertEqual([b["inlines"][0]["v"] for b in obj["stem"]], ["(1) 방정식을 구하시오.", "(2) 최댓값을 구하시오."])
+

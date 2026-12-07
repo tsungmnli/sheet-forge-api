@@ -7,6 +7,7 @@
 입력은 {"stem":[{"inlines":[...]}], "choices":[{"inlines":[...]}]|None, ...} 이고 제자리에서 고친다. 고친 조각 수를 돌려준다(내용 없이 숫자만 ocr_meta에 남긴다)."""
 import re
 
+from ...sub_questions import split_sub_questions, starts_with_sub_head
 from .blocks import inlines_of, is_para, iter_inlines
 
 _HANGUL = re.compile(r"([가-힣ㄱ-ㅎㅏ-ㅣ]+(?:[ \t]+[가-힣ㄱ-ㅎㅏ-ㅣ]+)*)")
@@ -240,6 +241,44 @@ def _fix_subnumbers(stem):
     return n
 
 
+# 배점은 글에 남기지 않는다: 문단 끝의 "(8.0점)" "[4점]" "【4점】"을 지운다. 프롬프트가 지켜지지 않을 때를 위한 안전망이다.
+_TAIL_POINTS = re.compile(r"\s*[(\[（【]\s*(\d+(?:\.\d+)?)\s*점\s*[)\]）】]\s*$")
+
+
+def _strip_tail_points(obj):
+    """모든 문단 끝의 배점 표지를 지운다. 소문항 번호가 없는 문제에서 표지가 딱 하나뿐이고 points가 비어 있거나 같은 값이면
+    그 값을 points로 옮긴다(소문항 줄의 배점은 옮기지 않고 지우기만 한다). 지운 개수를 돌려준다."""
+    # 한 문단에 이어 인쇄된 소문항은 배점 표지 뒤에서 먼저 나눈다(나중 저장 단계의 나누기와 같은 규칙).
+    stem = []
+    for b in obj.get("stem") or []:
+        if b.get("type") == "paragraph":
+            stem.extend({**b, "inlines": inl} for inl in split_sub_questions(b.get("inlines")))
+        else:
+            stem.append(b)
+    obj["stem"] = stem
+    paras = [b for b in stem if b.get("type") == "paragraph"]
+    hits = []
+    for b in paras:
+        inl = b.get("inlines") or []
+        if inl and inl[-1].get("t") == "text":
+            m = _TAIL_POINTS.search(inl[-1].get("v") or "")
+            if m:
+                hits.append((b, m))
+    if not hits:
+        return 0
+    has_sub = any(starts_with_sub_head(b.get("inlines")) for b in paras)
+    if not has_sub and len(hits) == 1:
+        val = float(hits[0][1].group(1))
+        if obj.get("points") is None:
+            obj["points"] = val
+    for blk, m in hits:
+        inl = blk["inlines"]
+        inl[-1] = {**inl[-1], "v": inl[-1]["v"][:m.start()]}
+        if not inl[-1]["v"]:
+            inl.pop()
+    return len(hits)
+
+
 def _check_subpoints(obj):
     """소문항 배점((3점)·[2점])이 둘 이상이고 총점(points)이 있는데 합이 다르면 uncertain에 남긴다(읽기 오류 단서). 내용은 남기지 않는다."""
     total = obj.get("points")
@@ -293,7 +332,8 @@ def normalize_read(obj):
     for blk in obj.get("stem") or []:
         if blk.get("type") == "box":
             n += _merge_paragraphs(blk["paragraphs"])
-    _check_subpoints(obj)
+    _check_subpoints(obj)   # 합 검사는 표지를 지우기 전에 한다
+    n += _strip_tail_points(obj)
     _check_dangling(obj)
     _check_table_merges(obj)
     return n

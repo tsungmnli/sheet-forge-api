@@ -523,7 +523,7 @@ def build_cases(session: Session, since: datetime | None, pattern: str | None, p
          .where(Problem.deleted_at.is_(None), Problem.status == "confirmed", Problem.recognized.is_not(None))
          .order_by(Problem.updated_at.desc()).limit(MAX_SCAN + 1))
     if since:
-        q = q.where(Problem.created_at >= since)
+        q = q.where(Problem.updated_at >= since)   # 최근에 고친(다시 저장한) 문제 기준
     rows = session.execute(q).all()
     truncated = len(rows) > MAX_SCAN
     counts: dict[str, dict] = {}

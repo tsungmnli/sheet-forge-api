@@ -47,7 +47,7 @@ def _segments(session: Session, since: datetime | None) -> dict:
 def _problems(session: Session, since: datetime | None) -> dict:
     q = select(Problem.ocr_meta).where(Problem.deleted_at.is_(None), Problem.recognized.is_not(None))
     if since:
-        q = q.where(Problem.created_at >= since)
+        q = q.where(Problem.updated_at >= since)   # 최근에 고친(다시 저장한) 문제 기준
     edits = [(m or {}).get("edits") for (m,) in session.execute(q).all()]
     done = [e for e in edits if e]
     conv = [e["converted"] for e in done if e.get("converted")]
