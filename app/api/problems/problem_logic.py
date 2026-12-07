@@ -39,6 +39,7 @@ def _bogi_missing(content: dict):
     return next((p for p, v in texts if _ORPHAN_BOGI.search(v)), None)
 
 
+MSG_CHOICES_TABLE = "선택지가 표 모양이에요. 칸을 공백으로 띄워 한 줄씩 읽었으니, 머리글 줄(문제 글 끝)과 칸 순서·간격을 원본과 비교해 보세요."
 MSG_FIGURE_CHOICES = "선택지가 그림이에요. 그림을 고치거나 AI로 다시 그린 뒤에는 원본과 꼭 비교해 보세요. 그래프 모양이 달라지면 정답이 바뀔 수 있어요."
 MSG_HWP_FIX_TIP = "웹에서 고칠 수 없으면 '한글에서 수정'으로 표시하고 내보낸 뒤 한글에서 고칠 수 있어요."
 
@@ -260,6 +261,8 @@ def analyze(content: dict, meta: dict | None = None):
         # 선택지가 그림이면 choices가 비고 그림이 하나로 들어온다. 선택지를 직접 채웠거나 그림을 지웠으면 알리지 않는다
         if (meta or {}).get("unsupported_block") == "figure_choices" and not any((content.get("choices") or {}).get("items") or []):
             hints.append({"path": "", "kind": "figure_choices", "message": MSG_FIGURE_CHOICES})
+    if (meta or {}).get("unsupported_block") == "choices_table" and (content.get("choices") or {}).get("items"):
+        hints.append({"path": "", "kind": "choices_table", "message": MSG_CHOICES_TABLE})
     return hints, blockers, has
 
 

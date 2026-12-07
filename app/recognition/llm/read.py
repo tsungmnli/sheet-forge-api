@@ -19,7 +19,7 @@ from .segment import shrink_for_segment
 
 log = logging.getLogger("sheet_forge.recognition")
 
-PROMPT_VERSION = "read_v29"
+PROMPT_VERSION = "read_v30"
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / (PROMPT_VERSION + ".md")
 READ_LONG_SIDE = 1000       # 설계 6.1: 크롭을 긴 변 약 1,000px로(작으면 확대하지 않는다)
 DEFAULT_MAX_OUTPUT = 4096   # 설계는 약 2,000. 추론 설정(B5-3b)이 정해지기 전이라 넉넉히 둔다

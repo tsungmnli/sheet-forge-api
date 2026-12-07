@@ -582,8 +582,45 @@ def pair_delims(nodes, in_set=False):
     return out
 
 
+def _repair_tokens(toks, ctx):
+    """수식 조각 하나에서 짝이 갈라진 괄호를 일반 괄호로 돌린다. 한글로 쪼개진 조각이나 직접 입력한 수식에서 자주 생긴다.
+    - 짝 없는 \\left X / \\right X: \\left·\\right를 떼고 X만 일반 괄호로 쓴다(크기 자동 맞춤은 없다). \\left. 처럼 안 보이는 쪽은 뗀다.
+    - 짝 없는 raw { }: 글자 괄호 \\{ \\}로 읽는다(LaTeX 그룹이 아니다)."""
+    drop, stack = set(), []
+    for i, t in enumerate(toks):
+        if t.kind == "cmd" and t.val == "left":
+            stack.append(i)
+        elif t.kind == "cmd" and t.val == "right":
+            if stack:
+                stack.pop()
+            else:
+                drop.add(i)
+    drop.update(stack)
+    if drop:
+        for i in sorted(drop):
+            nxt = toks[i + 1] if i + 1 < len(toks) else None
+            if nxt is not None and nxt.kind == "sym" and nxt.val == ".":   # \left. \right. : 안 보이는 괄호
+                drop.add(i + 1)
+        toks = [t for i, t in enumerate(toks) if i not in drop]
+        ctx.warnings.append("PAREN_UNPAIRED: 짝이 없는 \\left/\\right는 크기 맞춤 없는 일반 괄호로 바꿈")
+    opens, bad = [], set()
+    for i, t in enumerate(toks):
+        if t.kind == "lbrace":
+            opens.append(i)
+        elif t.kind == "rbrace":
+            if opens:
+                opens.pop()
+            else:
+                bad.add(i)
+    bad.update(opens)
+    if bad:
+        toks = [Tok("cmd", "{" if t.kind == "lbrace" else "}", t.pos) if i in bad else t for i, t in enumerate(toks)]
+        ctx.warnings.append("BRACE_LITERAL: 짝이 없는 { } 는 글자 괄호 \\{ \\}로 읽음")
+    return toks
+
+
 def parse(latex: str, ctx: Ctx):
-    toks = lex(latex)
+    toks = _repair_tokens(lex(latex), ctx)
     p = Parser(toks, ctx)
     nodes = p.parse_seq()
     return romanize(nodes)
