@@ -8,7 +8,7 @@ recognized(기계가 읽은 결과)와 content(선생님이 확인한 내용)를
 from collections import Counter
 from difflib import SequenceMatcher
 
-from .stem_blocks import block_groups
+from .stem_blocks import block_groups, without_figure_blocks
 
 KINDS = ("text", "math", "choices", "paragraphs")   # 화면에 나오는 종류(그대로)
 EXTRA = ("blank", "image", "blocks")                  # 화면 밖 집계: 빈칸·그림 조각, 블록 구조(종류·상자 제목) 바뀜
@@ -67,7 +67,7 @@ def _block_keys(content: dict) -> list:
 
 
 def count_edits(recognized: dict, content: dict) -> dict:
-    ra, cb = recognized or {}, content or {}
+    ra, cb = without_figure_blocks(recognized or {}), without_figure_blocks(content or {})   # 그림 자리표시는 글 비교에서 뺀다
     sa, sb = _stem_tokens(ra), _stem_tokens(cb)
     conv = Counter()
     edited = _diff(sa, sb, lambda x: x[0], conv)

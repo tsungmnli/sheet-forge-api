@@ -5,6 +5,7 @@
   {"type":"sub",       "inlines":[...]}   # 소문항 머리(1-1. (2) …). 문단과 모양이 같고, 내보낼 때 위에 간격이 붙는다
   {"type":"box",   "title":"<보기>" | "", "paragraphs":[{"inlines":[...]}, ...]}   # title이 ""이면 제목 없는 상자(조건 상자)
   {"type":"table", "rows":[[[inline, ...], ...], ...], "caption":[inline, ...], "shade":{"rows":[행, ...],"cols":[열, ...]}, "merges":[[행,열,세로,가로], ...]}   # 셀 = 조각 목록(선택지 한 개와 같은 모양), 모든 행의 칸 수가 같다. merges는 선택(칸 합치기, 0부터)
+  {"type":"figure", "fig":"<그림 id>"}   # 그림 자리표시: 그림을 문단 사이 이 자리에 낸다. 글이 없다. 이 블록이 있는 그림은 placement를 따르지 않는다
 조각 위치(path)는 웹이 그 자리로 이동하는 데 쓴다:
   stem/{b}/inlines/{i}  ·  stem/{b}/paragraphs/{p}/inlines/{i}  ·  stem/{b}/rows/{r}/{c}/{i}
 """
@@ -27,6 +28,8 @@ def inline_list(x) -> list:
 def block_groups(block: dict):
     """블록 하나의 '글 묶음' 목록: 문단은 하나, 상자는 줄마다, 표는 칸마다. 각 묶음은 조각 목록."""
     t = block.get("type") or "paragraph"
+    if t == "figure":
+        return   # 그림 자리표시에는 글이 없다
     if t == "box":
         for p in block.get("paragraphs") or []:
             yield inline_list(p)
@@ -68,10 +71,23 @@ def iter_stem_inlines(content: dict):
                 yield f"stem/{bi}/inlines/{ii}", inl
 
 
+def without_figure_blocks(content: dict) -> dict:
+    """그림 자리표시 블록을 뺀 content. 수정 통계에서 글만 비교할 때 쓴다(자리표시가 끼어 문단 합침·쪽갬으로 잡히지 않게)."""
+    stem = content.get("stem") or []
+    if not any(isinstance(b, dict) and b.get("type") == "figure" for b in stem):
+        return content
+    return {**content, "stem": [b for b in stem if not (isinstance(b, dict) and b.get("type") == "figure")]}
+
+
 def normalize_block(block: dict, bad) -> dict:
     """box·table 블록을 저장 모양으로 맞춘다(문단이 조각 목록으로 오거나 행이 짧아도 받는다). 모양이 틀리면 bad(메시지)가 던지는 예외.
     paragraph와 알 수 없는 종류는 그대로 둔다(알 수 없는 종류는 내보낼 때 보고된다)."""
     t = block.get("type") or "paragraph"
+    if t == "figure":
+        fig = block.get("fig")
+        if not isinstance(fig, str) or not fig:
+            raise bad("그림 자리표시 모양이 올바르지 않아요.")
+        return {"type": "figure", "fig": fig}
     if t == "box":
         title = block.get("title")
         if title is None:

@@ -66,7 +66,7 @@ class StemBlockOut(_OpenOut):
         for k in ("title", "paragraphs", "rows"):
             if d.get(k) is None:
                 d.pop(k, None)
-        if d.get("type") in ("box", "table") and not d.get("inlines"):
+        if d.get("type") in ("box", "table", "figure") and not d.get("inlines"):
             d.pop("inlines", None)
         return d
 
@@ -131,6 +131,7 @@ class FigureOut(_OpenOut):
     redraw: RedrawOut | None = None               # 그림 AI 복원 상태(없으면 요청한 적 없음)
     use: Literal["raw", "clean"] = "clean"
     placement: Literal["after_stem", "after_choices"] = "after_stem"
+    auto_placed: bool = False                     # 읽을 때 서버가 본문 속 자리를 정한 그림이면 True(사용자가 확인하거나 옮기면 해제)
     width_mm: float | None = None
     bbox: list[float] | None = None
 

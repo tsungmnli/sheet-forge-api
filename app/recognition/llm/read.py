@@ -19,7 +19,7 @@ from .segment import shrink_for_segment
 
 log = logging.getLogger("sheet_forge.recognition")
 
-PROMPT_VERSION = "read_v31"
+PROMPT_VERSION = "read_v36"
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / (PROMPT_VERSION + ".md")
 READ_LONG_SIDE = 1000       # 설계 6.1: 크롭을 긴 변 약 1,000px로(작으면 확대하지 않는다)
 DEFAULT_MAX_OUTPUT = 4096   # 설계는 약 2,000. 추론 설정(B5-3b)이 정해지기 전이라 넉넉히 둔다
@@ -105,7 +105,11 @@ def _block(b):
         raise ReadParseError("bad_shape")
     t = b.get("type")
     if t is None or t == "paragraph":
-        return {"inlines": _inlines(b.get("inlines"))}
+        out = {"inlines": _inlines(b.get("inlines"))}
+        pts = _points(b.get("points"))   # 소문항 줄 끝 배점(그 소문항 블록의 배점). 없으면 키를 두지 않는다
+        if pts:
+            out["points"] = pts
+        return out
     if t == "box":
         title = b.get("title")
         if title is not None and not isinstance(title, str):
@@ -172,7 +176,9 @@ def _figure(f):
     if not all(math.isfinite(x) for x in nums):
         return None
     pl = f.get("placement")
-    return {"box_2d": nums, "placement": pl if pl in ("after_stem", "after_choices") else "after_stem"}
+    ab = f.get("after_blocks")
+    ab = ab if isinstance(ab, int) and not isinstance(ab, bool) and ab >= 0 else None   # 본문 속 자리(없으면 None)
+    return {"box_2d": nums, "placement": pl if pl in ("after_stem", "after_choices") else "after_stem", "after_blocks": ab}
 
 
 def _points(v):

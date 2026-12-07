@@ -72,6 +72,14 @@ def normalize_content(content_in: ContentIn, stored_figures: list | None = None,
     if len(c["stem"]) > MAX_STEM_BLOCKS or len(c["choices"]["items"]) > MAX_CHOICES:
         raise _bad("문단이나 선택지가 너무 많아요.")
     c["stem"] = [normalize_block(b, _bad) for b in c["stem"]]   # 상자·표는 저장 모양으로 맞추고 모양을 검사한다
+    fig_ids, seen_fig, stem = {f.get("id") for f in stored_figures or []}, set(), []
+    for b in c["stem"]:   # 그림 자리표시: 없는 그림(다른 곳에서 지운 그림)과 두 번째 자리표시는 오류 없이 뺀다
+        if b.get("type") == "figure":
+            if b["fig"] not in fig_ids or b["fig"] in seen_fig:
+                continue
+            seen_fig.add(b["fig"])
+        stem.append(b)
+    c["stem"] = stem
     valid_refs = set(stored_refs)   # 선택지 그림 나누기로 만든 그림 ref
     for f in stored_figures or []:
         valid_refs.update(v for v in (f.get("id"), f.get("raw_ref"), f.get("clean_ref")) if v)
@@ -137,6 +145,8 @@ def merge_figures(submitted: list, stored: list) -> list:
                 if f["placement"] not in PLACEMENTS:
                     raise _bad("그림 위치 값이 올바르지 않아요.")
                 new["placement"] = f["placement"]
+            if f.get("auto_placed") is False:   # 자동 배치 확인·옮김: 해제만 할 수 있다(켜는 건 서버만)
+                new.pop("auto_placed", None)
             if "width_mm" in f:
                 w = f["width_mm"]
                 if isinstance(w, bool) or not isinstance(w, (int, float)) or not 5 <= w <= 400:

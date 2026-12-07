@@ -92,7 +92,7 @@ def delete_problem(pid: str, unpick: bool = False, owner: str = Depends(current_
 @router.post("/problems/{pid}/figures", status_code=202, response_model=ProblemOut, responses={**ok(202), **ERR_WRITE})
 def add_figure(pid: str, body: FigureAddIn, response: Response, owner: str = Depends(current_user),
                session: Session = Depends(get_session)):
-    return _with_etag(svc.add_figure(session, owner, pid, body.bbox, body.placement, body.width_mm), response)
+    return _with_etag(svc.add_figure(session, owner, pid, body.bbox, body.placement, body.width_mm, body.after), response)
 
 
 @router.put("/problems/{pid}/figures/{fid}/choice-split", response_model=ProblemOut, responses={**ok(), **ERR_WRITE})

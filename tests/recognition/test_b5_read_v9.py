@@ -4,8 +4,8 @@ from app.recognition.llm.schemas import READ_SCHEMA
 
 
 def test_prompt_version_and_placeholder():
-    assert PROMPT_VERSION == "read_v31"
-    assert PROMPT_PATH.name == "read_v31.md"
+    assert PROMPT_VERSION == "read_v36"
+    assert PROMPT_PATH.name == "read_v36.md"
     assert PROMPT_PATH.read_text(encoding="utf-8").count("{{VOCAB}}") == 1
     text = load_prompt()
     assert "{{VOCAB}}" not in text and "\r" not in text

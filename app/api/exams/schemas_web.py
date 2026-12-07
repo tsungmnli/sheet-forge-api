@@ -197,7 +197,7 @@ class StemBlockIn(_OpenIn):
         for k in ("title", "paragraphs", "rows"):
             if d.get(k) is None:
                 d.pop(k, None)
-        if d.get("type") in ("box", "table") and not d.get("inlines"):
+        if d.get("type") in ("box", "table", "figure") and not d.get("inlines"):
             d.pop("inlines", None)
         return d
 
@@ -241,6 +241,7 @@ class FigureAddIn(BaseModel):
     bbox: list[float] = Field(min_length=4, max_length=4)
     placement: Literal["after_stem", "after_choices"] = "after_stem"
     width_mm: float = Field(60, ge=5, le=400)
+    after: int | None = Field(None, ge=0, le=200)   # 본문 블록 번호. 이 블록 바로 아래에 그림 자리를 만든다(없으면 본문 맨 끝)
 
 
 class ChoiceSplitIn(BaseModel):

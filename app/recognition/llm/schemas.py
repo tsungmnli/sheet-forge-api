@@ -29,7 +29,8 @@ _PARAGRAPHS = {"type": "array", "items": {"type": "object",
 _INLINES = {"type": "array", "items": _INLINE}
 _BLOCK = {"anyOf": [
     {"type": "object",
-     "properties": {"type": {"type": "string", "enum": ["paragraph"]}, "inlines": _INLINES},
+     "properties": {"type": {"type": "string", "enum": ["paragraph"]}, "inlines": _INLINES,
+                    "points": {"type": "number", "nullable": True}},   # 소문항 줄 끝 배점(그 소문항의 배점). 없으면 null
      "required": ["type", "inlines"]},
     {"type": "object",
      "properties": {"type": {"type": "string", "enum": ["box"]},
@@ -55,8 +56,9 @@ READ_SCHEMA = {
         "choices_header": dict(_INLINES, nullable=True),   # 표 모양 선택지의 열 머리글 한 줄. 없으면 null
         "figures": {"type": "array", "items": {
             "type": "object",
-            "properties": {"box_2d": _BOX, "placement": {"type": "string", "enum": ["after_stem", "after_choices"]}},
-            "required": ["box_2d", "placement"]}},
+            "properties": {"box_2d": _BOX, "placement": {"type": "string", "enum": ["after_stem", "after_choices"]},
+                           "after_blocks": {"type": "integer", "nullable": True}},   # 그림 바로 위까지 stem에 적은 블록 수. 모르면 null
+            "required": ["box_2d", "placement", "after_blocks"]}},
         "uncertain": {"type": "array", "items": {
             "type": "object",
             "properties": {"where": {"type": "string"}, "reason": {"type": "string"}},

@@ -110,7 +110,11 @@ def to_content(obj: dict) -> dict:
     for b in obj["stem"]:
         blk = _block(b)
         if blk["type"] == "paragraph":   # 소문항(1-1. (2))은 따로 블록(sub)으로 나눈다
-            stem.extend(paragraph_to_blocks(blk["inlines"]))
+            blocks = paragraph_to_blocks(blk["inlines"])
+            pts = b.get("points")   # 소문항 줄 끝 배점(repair가 옮겨 둔 값): 소문항 블록 하나일 때만 싣는다
+            if len(blocks) == 1 and blocks[0]["type"] == "sub" and isinstance(pts, (int, float)) and not isinstance(pts, bool) and pts > 0:
+                blocks[0]["points"] = pts
+            stem.extend(blocks)
         else:
             stem.append(blk)
     ch = obj.get("choices")

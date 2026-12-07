@@ -49,11 +49,8 @@ def _pad_choices_figure(figures: list) -> None:
         f["bbox"] = [max(0.0, x0 - side), max(0.0, y0 - top), min(1.0, x1 + side), min(1.0, y1 + bottom)]
 
 
-def figures_from_read(raw_figures, unsupported_block: str | None = None) -> list:
-    """읽기 결과의 그림 상자(box_2d=[ymin,xmin,ymax,xmax], 0~1000)를 그림 항목(bbox=[x0,y0,x1,y1], 0~1)으로 바꾼다.
-
-    크롭 이미지 전체 기준이라 변환만 하면 된다. 너무 작거나 뒤집힌 상자는 건너뛴다(check_bbox와 같은 기준).
-    """
+def _valid_raw(raw_figures) -> list:
+    """읽기 결과의 그림 상자 중 쓸 수 있는 것만 [{bbox(0~1,[x0,y0,x1,y1]), placement, after}]로 바꾼다."""
     out = []
     for f in raw_figures or []:
         box = f.get("box_2d") if isinstance(f, dict) else None
@@ -62,12 +59,64 @@ def figures_from_read(raw_figures, unsupported_block: str | None = None) -> list
         y0, x0, y1, x1 = (min(1.0, max(0.0, float(v) / 1000.0)) for v in box)
         if x1 - x0 < 0.01 or y1 - y0 < 0.01:
             continue
-        out.append({"id": new_id("fig"), "kind": "crop", "bbox": [x0, y0, x1, y1], "raw_ref": None,
-                    "clean_ref": None, "use": "clean", "placement": f.get("placement") or "after_stem",
+        out.append({"bbox": [x0, y0, x1, y1], "placement": f.get("placement") or "after_stem",
+                    "after": f.get("after_blocks")})
+    return out
+
+
+def figures_with_slots(raw_figures, unsupported_block: str | None = None) -> tuple:
+    """읽기 결과의 그림 상자(box_2d=[ymin,xmin,ymax,xmax], 0~1000)를 그림 항목(bbox=[x0,y0,x1,y1], 0~1)으로 바꾼다.
+
+    크롭 이미지 전체 기준이라 변환만 하면 된다. 너무 작거나 뒤집힌 상자는 건너뛴다(check_bbox와 같은 기준).
+    (그림 목록, 그림마다 본문 속 자리[stem 블록 수 또는 None])를 돌려준다. 선택지 그림은 자리가 없다(None).
+    """
+    out, afters = [], []
+    for v in _valid_raw(raw_figures)[:MAX_FIGURES]:
+        out.append({"id": new_id("fig"), "kind": "crop", "bbox": v["bbox"], "raw_ref": None,
+                    "clean_ref": None, "use": "clean", "placement": v["placement"],
                     "width_mm": FIGURE_WIDTH_MM, "state": "processing"})
-    out = out[:MAX_FIGURES]
-    if unsupported_block == "figure_choices":
+        afters.append(v["after"])
+    if unsupported_block == "figure_choices" and out:
+        k = max(range(len(out)), key=lambda i: out[i]["bbox"][3])   # _pad_choices_figure가 고르는 그림과 같다
+        afters[k] = None
         _pad_choices_figure(out)
+    return out, afters
+
+
+def figures_from_read(raw_figures, unsupported_block: str | None = None) -> list:
+    return figures_with_slots(raw_figures, unsupported_block)[0]
+
+
+def kept_slots(kept: list, raw_figures) -> list:
+    """다시 읽을 때 남긴 그림에 새 읽기의 자리를 맞춘다. 그림 수가 같을 때만 위→아래, 왼→오른 순서로 짝짓고, 다르면 모두 None."""
+    v = _valid_raw(raw_figures)
+    afters = [None] * len(kept)
+    if not kept or len(v) != len(kept):
+        return afters
+    key = lambda bbox: (bbox[1], bbox[0])  # noqa: E731
+    ks = sorted(range(len(kept)), key=lambda i: key(kept[i].get("bbox") or [0, 0, 0, 0]))
+    vs = sorted(range(len(v)), key=lambda j: key(v[j]["bbox"]))
+    for i, j in zip(ks, vs):
+        afters[i] = v[j]["after"]
+    return afters
+
+
+def place_figures(stem: list, figs: list, afters: list) -> list:
+    """자리(afters)가 있는 본문 뒤 그림의 자리표시 블록을 stem의 그 자리에 넣는다. 같은 자리면 위→아래, 왼→오른 순서."""
+    n = len(stem)
+    at: dict = {}
+    for fig, a in zip(figs, afters):
+        if isinstance(a, int) and not isinstance(a, bool) and a >= 0 and (fig.get("placement") or "after_stem") == "after_stem":
+            at.setdefault(min(a, n), []).append(fig)
+    if not at:
+        return stem
+    out: list = []
+    for i in range(n + 1):
+        for fig in sorted(at.get(i, []), key=lambda f: ((f.get("bbox") or [0, 0])[1], (f.get("bbox") or [0, 0])[0])):
+            out.append({"type": "figure", "fig": fig["id"]})
+            fig["auto_placed"] = True
+        if i < n:
+            out.append(stem[i])
     return out
 
 
@@ -117,8 +166,12 @@ def handle_problem_read(db, store, recognizer, job, tier: str = "default") -> No
                       if isinstance(il, dict) and il.get("t") == "image" and il.get("ref")]
         kept = [{k: v for k, v in f.items() if k != "choice_split"} for f in kept]   # 선택지가 새로 읽히므로 나누기는 풀린다
         # 그림은 서버가 관리: 이미 있으면 다시 읽어도 유지(고친 범위 보호), 없을 때만 읽기 결과로 만든다
-        new_figs = [] if kept else figures_from_read(result.figures, (result.meta or {}).get("unsupported_block"))
+        if kept:
+            new_figs, afters = [], kept_slots(kept, result.figures)
+        else:
+            new_figs, afters = figures_with_slots(result.figures, (result.meta or {}).get("unsupported_block"))
         content["figures"] = kept or new_figs
+        content["stem"] = place_figures(content["stem"], content["figures"], afters)   # 읽은 순서대로 그림 자리표시를 넣는다
         log.info("읽기 그림 반영 problem=%s kept=%d read=%d new=%d", job.target_id, len(kept),
                  len(result.figures or []), len(new_figs))
         p.content, p.search_text = content, search_text(content)

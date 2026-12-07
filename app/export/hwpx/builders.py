@@ -491,7 +491,8 @@ def _choice_rows(items: list, pid, report: ExportReport, layout, safety: float, 
 
 
 def build_problem_paragraphs(problem: dict, number_text: str, report: ExportReport, layout=None,
-                             safety: float = 0.10, images=None, default_fig_mm=None, sub_blank_lines: int = 0):
+                             safety: float = 0.10, images=None, default_fig_mm=None, sub_blank_lines: int = 0,
+                             sub_points: bool = False):
     """번호 문단 + stem 문단들. keep은 문항 안에서의 위치로 정한다(마지막 문단만 keepWithNext=0) [검증 4.5].
     layout(LayoutContext)을 주면 단 폭에 맞춰 수식 `#` 줄바꿈을 결정한다. None이면 줄바꿈하지 않는다."""
     pid = problem.get("id")
@@ -499,6 +500,8 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
     max_em = _max_eq_em(layout)
     # 그림 먼저 확인: 하나라도 못 찾으면 문항을 통째로 제외한다(None) [설계 13장 FIGURE_MISSING]
     figs = {"after_stem": [], "after_choices": []}
+    marked = {b.get("fig") for b in content.get("stem") or [] if isinstance(b, dict) and b.get("type") == "figure"}
+    inline_pics = {}   # stem 안 그림 자리표시 블록 자리에 낼 그림 {그림 id: 그림}
     missing = False
     for k, fig in enumerate(content.get("figures") or []):
         if fig.get("choice_split"):   # 선택지 그림으로 나눈 그림은 선택지 쪽으로 나간다
@@ -511,6 +514,8 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
         pic = _figure_picture(fig, k, pid, report, layout, images, default_fig_mm)
         if pic is None:
             missing = True
+        elif fig.get("id") in marked:
+            inline_pics[fig["id"]] = pic
         else:
             figs[place].append(pic)
     if missing:
@@ -519,6 +524,12 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
     in_sub = False     # 소문항 머리가 나온 뒤인가(다음 소문항 머리 전까지 한 소문항)
     after_obj = False  # 바로 앞이 표·상자인가
     for bi, block in enumerate(content.get("stem") or []):
+        if block.get("type") == "figure":
+            pic = inline_pics.pop(block.get("fig"), None)   # 두 번째 자리표시와 없는 그림은 건너뛴다
+            if pic is not None:
+                specs.append(ParagraphSpec([pic], role="figure", problem_id=pid))
+                after_obj = False
+            continue
         if block.get("type") == "box":
             spec = _box_spec(block, bi, pid, report, layout)
             if spec is not None:
@@ -539,7 +550,8 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
             report.add("NOT_IMPLEMENTED", "warn", f"블록 종류 '{block.get('type')}'는 아직 지원하지 않아 제외함", pid, "stem")
             continue
         is_sub_block = block.get("type") == "sub"   # 소문항 블록: 문단 위에 간격. 옛 문단은 머리(1-1. (2))를 보고 판정한다
-        for si, inl in enumerate(split_sub_questions(block.get("inlines"))):
+        pieces = split_sub_questions(block.get("inlines"))
+        for si, inl in enumerate(pieces):
             cand = None if is_sub_block else detect_list_item(inl)   # 목록 표식 후보(확정은 resolve_lists)
             parts = _paragraph_parts(cand.inlines if cand else inl, pid, report, max_em,
                                      f"stem[{bi}]" + (f".{si}" if si else ""), keep_breaks=True)
@@ -548,6 +560,10 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
             if cand:   # 목록이 아니면 표식을 글자로 되돌린다(번호 표식은 수식으로 내지 않는다)
                 list_parts = parts
                 parts = [cand.prefix + parts[0], *parts[1:]] if parts and isinstance(parts[0], str) else [cand.prefix, *parts]
+            if sub_points and is_sub_block and si == len(pieces) - 1:   # 소문항 배점: 소문항 글 끝에 "[2점]"
+                sp = block.get("points")
+                if isinstance(sp, (int, float)) and not isinstance(sp, bool) and sp > 0:
+                    parts = [*parts, f"  [{sp:g}점]"]
             spec = ParagraphSpec(parts, role=role, problem_id=pid)
             if cand:
                 spec.list_kind, spec.list_value, spec.list_parts = cand.kind, cand.value, list_parts

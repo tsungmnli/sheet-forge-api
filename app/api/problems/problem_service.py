@@ -390,8 +390,11 @@ def _undo_file(fig: dict) -> str | None:
     return undo.get("clean_ref") if rd.get("state") == "applied" and undo.get("erased") else None
 
 
-def add_figure(session, owner: str, pid: str, bbox, placement: str, width_mm: float) -> dict:
-    """그림 추가. bbox는 문제 크롭 안 비율 좌표. 크롭·정리는 작업자가 하므로 state=processing으로 돌려준다."""
+def add_figure(session, owner: str, pid: str, bbox, placement: str, width_mm: float, after: int | None = None) -> dict:
+    """그림 추가. bbox는 문제 크롭 안 비율 좌표. 크롭·정리는 작업자가 하므로 state=processing으로 돌려준다.
+
+    본문 뒤 그림(after_stem)이면 본문에 그림 자리표시도 함께 넣는다(after 블록 바로 아래, 없으면 맨 끝).
+    선택지 뒤 그림(after_choices)은 본문에 넣지 않는다. 클라이언트가 따로 저장하면 etag가 어긋나서 서버에서 한 번에 한다."""
     p = _load(session, owner, pid, lock=True)
     _require_editable(p)
     figures = list((p.content or {}).get("figures") or [])
@@ -399,7 +402,12 @@ def add_figure(session, owner: str, pid: str, bbox, placement: str, width_mm: fl
         raise ApiError(422, "REQUEST_INVALID", "한 문제에 넣을 수 있는 그림 수를 넘었어요.")
     fig = {"id": new_id("fig"), "kind": "crop", "bbox": check_bbox(bbox), "raw_ref": None, "clean_ref": None,
            "use": "clean", "placement": placement, "width_mm": width_mm, "state": "processing"}
-    p.content = {**p.content, "figures": figures + [fig]}
+    content = {**p.content, "figures": figures + [fig]}
+    if placement == "after_stem":
+        stem = list(content.get("stem") or [])
+        at = len(stem) if after is None else min(after + 1, len(stem))
+        content["stem"] = [*stem[:at], {"type": "figure", "fig": fig["id"]}, *stem[at:]]
+    p.content = content
     _bump(p)
     enqueue(session, owner, "figure_clean", "figure", fig["id"])
     session.commit()
@@ -632,6 +640,8 @@ def delete_figure(session, owner: str, pid: str, fid: str) -> dict:
         r for r in meta.get("removed_figures") or [] if r.get("id") != fid]
     p.ocr_meta = {**meta, "removed_figures": removed[:MAX_REMOVED_FIGURES]}
     content = strip_split(p.content, fid) if split_figure(p.content, fid) else p.content
+    content = {**content, "stem": [b for b in content.get("stem") or []   # 이 그림의 자리표시도 함께 뺀다
+                                   if not (isinstance(b, dict) and b.get("type") == "figure" and b.get("fig") == fid)]}
     p.content = {**content, "figures": [f for f in content["figures"] if f.get("id") != fid]}
     p.search_text = search_text(p.content)
     _bump(p)

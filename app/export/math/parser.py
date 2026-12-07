@@ -1,5 +1,6 @@
 """LaTeX 토큰화 + 파서(AST). 정규식 치환이 아니라 파서로 만든다(README 4.3 — 중첩 분수·루트 안전성)."""
 import re
+import contextvars
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -124,6 +125,11 @@ class Script:
 @dataclass
 class Group:
     body: list
+
+
+@dataclass
+class ItGroup(Group):
+    """\\mathit{…}: 이탤릭(변수)으로 고정한다. 단위·대문자 rm 규칙이 안을 건드리지 않는다."""
 
 
 @dataclass
@@ -324,7 +330,7 @@ class Parser:
                 self.next()
                 index = Parser(idx_toks, self.ctx).parse_seq()
             return Sqrt(self.parse_arg(), index)
-        if name in ("mathrm", "mathbb", "text"):
+        if name in ("mathrm", "mathit", "mathbb", "text"):
             return self.text_like(name, tok)
         if name in ("stackrel", "overset") and self.peek().kind == "lbrace":
             # 호: 수식 편집기(MathLive)의 호 버튼은 \\stackrel{\\frown}{AB}를 낸다 → 한글 arch{rm AB}
@@ -414,6 +420,8 @@ class Parser:
                 return Rm([Var(ch) for ch in text.replace(" ", "")])
             self.ctx.warnings.append("TEXT_IN_MATH: 수식 안의 글자는 따옴표 문자열로 방출")
             return TextN(text)
+        if name == "mathit":
+            return ItGroup(sub)
         return Rm(sub)
 
     # -- \left … \right
@@ -689,26 +697,90 @@ def _is_connect(n):
     return isinstance(n, Sym) and n.name in _GEO_CONNECT
 
 
+def _letter_of(n):
+    """영문 변수 한 글자(또는 그 글자를 밑으로 하는 위첨자·아래첨자 조각)의 소문자. 아니면 None."""
+    if isinstance(n, Script):
+        n = n.base
+    return n.c.lower() if isinstance(n, Var) and n.c.isascii() and n.c.isalpha() else None
+
+
+def _unit_run(nodes, i):
+    """숫자 nodes[i] 뒤에 붙은 영문자 조각들과 그 다음 위치(끝은 포함하지 않음)."""
+    j, run = i + 1, []
+    while j < len(nodes):
+        n = nodes[j]
+        if _letter_of(n) is None:
+            break
+        run.append(n)
+        j += 1
+        if isinstance(n, Script):
+            break
+    return run, j
+
+
+def _find_unit_runs(nodes):
+    """이 단계에서 숫자 뒤에 붙은 단위 후보: {숫자 위치: (글자 조각들, 끝 위치, 글자)}과 그 조각들의 위치 집합."""
+    runs, in_run = {}, set()
+    for i, n in enumerate(nodes):
+        if isinstance(n, Num):
+            run, end = _unit_run(nodes, i)
+            letters = "".join(_letter_of(r) for r in run)
+            if run and letters in UNITS:
+                runs[i] = (run, end, letters)
+                in_run.update(range(i + 1, end))
+    return runs, in_run
+
+
+def _node_children(n):
+    """노드 안쪽의 글 목록들(분수의 분자·분모, 괄호 안, 첨자 …). \\mathit·\\mathrm 안은 보지 않는다."""
+    if isinstance(n, ItGroup):
+        return []
+    if isinstance(n, Frac):
+        return [n.num, n.den]
+    if isinstance(n, Sqrt):
+        return [n.body] + ([n.index] if n.index else [])
+    if isinstance(n, Script):
+        base = [[n.base]] if n.base is not None and not isinstance(n.base, (Var, Rm)) else []
+        return base + [x for x in (n.sub, n.sup) if x]
+    if isinstance(n, (Group, Delim, Deco)):
+        return [n.body]
+    if isinstance(n, (Matrix, Cases)):
+        return [c for r in n.rows for c in r]
+    if isinstance(n, Binom):
+        return [n.top, n.bottom]
+    return []
+
+
+def _scan_vars(nodes, acc=None):
+    """식 전체(분수·괄호 안까지)에서 단위가 아닌 변수로 쓰인 영문자(소문자)."""
+    acc = set() if acc is None else acc
+    _, in_run = _find_unit_runs(nodes)
+    for k, n in enumerate(nodes):
+        if k not in in_run and _letter_of(n):
+            acc.add(_letter_of(n))
+        for child in _node_children(n):
+            _scan_vars(child, acc)
+    return acc
+
+
+_UNIT_VARS = contextvars.ContextVar("unit_vars", default=None)
+
+
 def _wrap_units(nodes):
+    """숫자 뒤 단위(cm, kg, 5m …)는 직립(rm)으로 감싼다.
+    한 글자 단위(m, g, l, s)는 식 전체에 그 글자가 변수로도 쓰였으면 단위로 보지 않는다(y=mx-5m, \\frac{5m}{2}=mx의 5m은 변수)."""
+    runs, _ = _find_unit_runs(nodes)
+    variables = _UNIT_VARS.get()
+    if variables is None:
+        variables = _scan_vars(nodes)
     out, i = [], 0
     while i < len(nodes):
         out.append(nodes[i])
-        if isinstance(nodes[i], Num):
-            j, run = i + 1, []
-            while j < len(nodes):
-                n = nodes[j]
-                if isinstance(n, Var) and n.c.isascii() and n.c.isalpha():
-                    run.append(n)
-                elif isinstance(n, Script) and isinstance(n.base, Var) and n.base.c.isascii() and n.base.c.isalpha():
-                    run.append(n)
-                    break
-                else:
-                    break
-                j += 1
-            letters = "".join((r.base.c if isinstance(r, Script) else r.c) for r in run).lower()
-            if run and letters in UNITS:
+        if i in runs:
+            run, end, letters = runs[i]
+            if len(letters) > 1 or letters not in variables:
                 out.append(Rm(run))
-                i = j + 1 if isinstance(run[-1], Script) else j
+                i = end
                 continue
         i += 1
     return out
@@ -743,8 +815,12 @@ def _wrap_upper(nodes):
 
 def romanize(nodes):
     """AST 전체에 rm/it 기준을 적용한다. 이미 Rm인 노드(\\mathrm)는 건드리지 않는다."""
-    nodes = _wrap_upper(_wrap_units(_flatten_primes([_descend(n) for n in nodes])))
-    return nodes
+    token = _UNIT_VARS.set(_scan_vars(nodes)) if _UNIT_VARS.get() is None else None   # 식 전체의 변수는 맨 바깥에서 한 번만 센다
+    try:
+        return _wrap_upper(_wrap_units(_flatten_primes([_descend(n) for n in nodes])))
+    finally:
+        if token is not None:
+            _UNIT_VARS.reset(token)
 
 
 def _flatten_primes(nodes):
@@ -797,6 +873,8 @@ def _descend(n):
             return Script(base, None, [Rm([Var("C")])])
         base = n.base if n.base is None or isinstance(n.base, (Var, Rm)) else _descend(n.base)
         return Script(base, romanize(n.sub) if n.sub else n.sub, romanize(n.sup) if n.sup else n.sup)
+    if isinstance(n, ItGroup):
+        return n
     if isinstance(n, Group):
         return Group(romanize(n.body))
     if isinstance(n, Delim):

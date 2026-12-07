@@ -58,6 +58,9 @@ def list_marks(content: dict) -> list[dict]:
         elif kind == "table":
             specs.append(ParagraphSpec([], role="table"))
             owner.append(None)
+        elif kind == "figure":   # 그림 자리표시: 내보내기에서 그림 문단이 되어 본문 목록을 끊는다
+            specs.append(ParagraphSpec([], role="figure"))
+            owner.append(None)
         elif kind in ("paragraph", "sub"):
             is_sub = kind == "sub"   # 소문항 블록은 목록 후보가 아니다(내보내기와 같다)
             for si, inl in enumerate(split_sub_questions(block.get("inlines"))):

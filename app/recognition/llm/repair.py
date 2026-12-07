@@ -252,7 +252,9 @@ def _strip_tail_points(obj):
     stem = []
     for b in obj.get("stem") or []:
         if b.get("type") == "paragraph":
-            stem.extend({**b, "inlines": inl} for inl in split_sub_questions(b.get("inlines")))
+            pieces = split_sub_questions(b.get("inlines"))
+            keep = {k: v for k, v in b.items() if k != "points"} if len(pieces) > 1 else b   # 나누면 소문항 배점은 어느 조각 것인지 알 수 없다
+            stem.extend({**keep, "inlines": inl} for inl in pieces)
         else:
             stem.append(b)
     obj["stem"] = stem
@@ -272,6 +274,8 @@ def _strip_tail_points(obj):
         if obj.get("points") is None:
             obj["points"] = val
     for blk, m in hits:
+        if starts_with_sub_head(blk.get("inlines")):   # 소문항 줄 끝 배점은 그 소문항의 배점으로 옮긴다(to_content가 sub 블록에 싣는다)
+            blk.setdefault("points", float(m.group(1)))
         inl = blk["inlines"]
         inl[-1] = {**inl[-1], "v": inl[-1]["v"][:m.start()]}
         if not inl[-1]["v"]:
@@ -282,8 +286,14 @@ def _strip_tail_points(obj):
 def _check_subpoints(obj):
     """소문항 배점((3점)·[2점])이 둘 이상이고 총점(points)이 있는데 합이 다르면 uncertain에 남긴다(읽기 오류 단서). 내용은 남기지 않는다."""
     total = obj.get("points")
-    subs = [float(m.group(1)) for blk in obj.get("stem") or [] if blk.get("type") == "paragraph"
-            for m in _SUBPTS.finditer(_plain(blk.get("inlines") or []))]
+    subs = []
+    for blk in obj.get("stem") or []:
+        if blk.get("type") != "paragraph":
+            continue
+        if isinstance(blk.get("points"), (int, float)) and blk["points"] > 0:   # 구조로 받은 소문항 배점
+            subs.append(float(blk["points"]))
+        else:
+            subs.extend(float(m.group(1)) for m in _SUBPTS.finditer(_plain(blk.get("inlines") or [])))
     if total is None or len(subs) < 2 or abs(sum(subs) - total) < 1e-6:
         return
     fmt = lambda x: str(int(x)) if float(x).is_integer() else str(x)

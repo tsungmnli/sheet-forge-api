@@ -33,7 +33,7 @@ class ExportStemBlockIn(_Loose):
         for k in ("title", "paragraphs", "rows"):
             if d.get(k) is None:
                 d.pop(k, None)
-        if d.get("type") in ("box", "table") and not d.get("inlines"):
+        if d.get("type") in ("box", "table", "figure") and not d.get("inlines"):
             d.pop("inlines", None)
         return d
 

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ...db.models import Problem, Segment
 from ..core.serialize import API_PREFIX
 from ..problems.edit_stats import _norm
-from ..problems.stem_blocks import block_groups
+from ..problems.stem_blocks import block_groups, without_figure_blocks
 
 MAX_SCAN = 3000
 _SEP = "sep"
@@ -379,7 +379,7 @@ def _stem_cases(sa: list[dict], sb: list[dict]) -> list[dict]:
 
 def problem_cases(recognized: dict, content: dict) -> list[dict]:
     """문제 하나의 수정 사례 목록(바뀐 구간마다 하나)."""
-    ra, cb = recognized or {}, content or {}
+    ra, cb = without_figure_blocks(recognized or {}), without_figure_blocks(content or {})   # 그림 자리표시는 글 비교에서 뺀다
     out = []
     sa, sb = _stem_tokens(ra), _stem_tokens(cb)
     out += _stem_cases(sa, sb)

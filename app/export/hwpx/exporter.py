@@ -191,12 +191,18 @@ def export_hwpx(req: ExportRequest) -> ExportResult:
                                       req.images, preset.figures.default_width_mm,
                                       # 소문항 앞 빈 줄: 논술형은 풀이 공간(문항 사이와 같게), 일반 문항의 짧은 소문항은 따로(기본 0)
                                       sub_blank_lines=(preset.spacing.blank_lines if is_essay(prob)
-                                                       else preset.spacing.sub_blank_lines))
+                                                       else preset.spacing.sub_blank_lines),
+                                      sub_points=preset.points.enabled)
         if ps is None:
             continue
         emitted += 1
         label = (prob.get("source_label") or "").strip()
         pts = prob.get("points")
+        subs = [b.get("points") for b in (prob.get("content") or {}).get("stem") or []
+                if isinstance(b, dict) and b.get("type") == "sub"]
+        subs = [v for v in subs if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0]
+        if subs:   # 소문항 배점이 있으면 문제 배점은 그 합계(저장된 값이 어긋나 있어도 맞춘다)
+            pts = round(sum(subs), 2)
         if preset.points.enabled and isinstance(pts, (int, float)) and not isinstance(pts, bool) and pts > 0:
             ps[0].parts.append(f"  [{pts:g}점]")   # 번호 문단 끝에 붙인다(출처보다 앞)
         if src_mode == "problem" and label:   # 번호 문단 끝에 붙인다
