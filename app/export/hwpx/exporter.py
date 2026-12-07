@@ -126,6 +126,9 @@ def _para_id(reg: StyleRegistry, layout: LayoutContext, s: ParagraphSpec) -> int
     if s.role == "choice_grid":  # 그림이 든 선택지: 번호 칸+내용 칸 표(테두리 없음). 칸 안 글은 왼쪽 정렬
         b = s.parts[0]
         b.cell_pr = reg.para(ParaKey("LEFT", False, False))
+        if b.flat:   # 머리글이 있는 선택지 표: 번호 칸은 왼쪽, 값 칸은 가운데 정렬 [anticipate.hwpx]
+            center = reg.para(ParaKey("CENTER", False, False))
+            b.col_pr = [b.cell_pr] + [center] * (len(b.col_w) - 1)
         b.border_id = reg.plain_border()
         return reg.para(ParaKey("LEFT", s.keep_with_next, s.keep_lines))
     if s.role == "choice":  # 선택지 행: 왼쪽 정렬 + 열 균등 탭 정지 [설계 7장]
@@ -193,6 +196,9 @@ def export_hwpx(req: ExportRequest) -> ExportResult:
             continue
         emitted += 1
         label = (prob.get("source_label") or "").strip()
+        pts = prob.get("points")
+        if preset.points.enabled and isinstance(pts, (int, float)) and not isinstance(pts, bool) and pts > 0:
+            ps[0].parts.append(f"  [{pts:g}점]")   # 번호 문단 끝에 붙인다(출처보다 앞)
         if src_mode == "problem" and label:   # 번호 문단 끝에 붙인다
             ps[0].parts.append(f"  [{label}]")
         if src_mode == "exam":

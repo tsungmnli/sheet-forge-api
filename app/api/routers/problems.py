@@ -49,7 +49,10 @@ def get_neighbors(pid: str, exam_id: str | None = Query(None, max_length=40), st
 def put_content(pid: str, body: ContentPutIn, response: Response, version: int = Depends(require_if_match),
                 owner: str = Depends(current_user), session: Session = Depends(get_session)):
     """자동 저장. If-Match 필수. 상태는 바뀌지 않는다."""
-    return _with_etag(svc.put_content(session, owner, pid, version, body.content, body.points), response)
+    return _with_etag(svc.put_content(
+        session, owner, pid, version, body.content,
+        body.points if "points" in body.model_fields_set else svc.KEEP_POINTS,
+    ), response)
 
 
 @router.post("/problems/{pid}/confirm", response_model=ProblemOut, responses={**ok(), **ERR_LOCKED})

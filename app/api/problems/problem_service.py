@@ -244,12 +244,17 @@ def neighbors(session, owner: str, pid: str, exam_id, state) -> dict:
 
 
 # ---------- 내용 저장과 상태 전이 ----------
-def put_content(session, owner: str, pid: str, version: int, content_in, points) -> dict:
+KEEP_POINTS = object()  # points를 보내지 않았다는 표시(null로 지우는 것과 구분한다)
+
+
+def put_content(session, owner: str, pid: str, version: int, content_in, points=KEEP_POINTS) -> dict:
     p = _load(session, owner, pid, lock=True)
     _check_version(p, version)
     _require_editable(p)
     content = normalize_content(content_in, (p.content or {}).get("figures") or [], choice_refs(p.content))
-    p.content, p.points, p.search_text = content, points, search_text(content)
+    p.content, p.search_text = content, search_text(content)
+    if points is not KEEP_POINTS:
+        p.points = points
     _bump(p)
     session.commit()
     return problem_view(session, p)

@@ -72,6 +72,12 @@ SOURCE_MODES = ("none", "exam", "problem")
 
 
 @dataclass
+class Points:
+    # 켜면 문항마다 번호 줄 끝에 "[4.7점]"을 찍는다. 배점이 없는 문항은 찍지 않는다. 기본은 꺼짐
+    enabled: bool = False
+
+
+@dataclass
 class HeaderMark:
     # 둘째 쪽부터 머리말에 넣는 짧은 글자(예: "중1")를 상자에 담는다. 글자가 비어 있으면 넣지 않는다.
     # 첫 쪽 제목 상자(title_box)가 들어간 쪽에서는 숨기고, 제목 상자가 없으면 첫 쪽에도 넣는다.
@@ -135,6 +141,7 @@ class ExportPreset:
     equation: Equation = field(default_factory=Equation)
     page_number: PageNumber = field(default_factory=PageNumber)
     source: Source = field(default_factory=Source)
+    points: Points = field(default_factory=Points)
     title_box: TitleBox = field(default_factory=TitleBox)
     header_mark: HeaderMark = field(default_factory=HeaderMark)
     on_unconfirmed: str = "skip"  # skip | fail
@@ -249,6 +256,8 @@ def validate_preset(p: ExportPreset) -> list:
         err("PRESET_PAGE_NUMBER", "쪽 번호 양식은 dash/total/box")
     if p.source.mode not in SOURCE_MODES:
         err("PRESET_SOURCE", "출처 표기는 none/exam/problem")
+    if not isinstance(p.points.enabled, bool):
+        err("PRESET_POINTS", "배점 표기는 true 또는 false")
     if not isinstance(p.title_box.enabled, bool):
         err("PRESET_TITLE_BOX", "제목 상자는 true 또는 false")
 

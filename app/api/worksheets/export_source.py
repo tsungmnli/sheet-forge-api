@@ -18,7 +18,7 @@ def load_worksheet(session, owner: str, wid: str) -> Worksheet:
 
 
 def load_problems(session, ws: Worksheet) -> list:
-    """담은 순서대로 [{id, status, content, exam_id, source_number, source_kind, source_label}]. 삭제된 문제는 빠진다."""
+    """담은 순서대로 [{id, status, content, exam_id, source_number, source_kind, source_label, points}]. 삭제된 문제는 빠진다."""
     rows = session.execute(select(Problem, Segment.number, Segment.kind, Exam.source_label)
                            .join(WorksheetItem, WorksheetItem.problem_id == Problem.id)
                            .outerjoin(Segment, Segment.id == Problem.segment_id)
@@ -26,5 +26,5 @@ def load_problems(session, ws: Worksheet) -> list:
                            .where(WorksheetItem.worksheet_id == ws.id, Problem.deleted_at.is_(None))
                            .order_by(WorksheetItem.position)).all()
     return [{"id": p.id, "status": p.status, "content": p.content or {}, "exam_id": p.exam_id,
-             "source_number": number, "source_kind": kind, "source_label": (label or "").strip()}
+             "source_number": number, "source_kind": kind, "source_label": (label or "").strip(), "points": p.points}
             for p, number, kind, label in rows]

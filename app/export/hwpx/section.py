@@ -481,12 +481,17 @@ class _Ctx:
         n = self.n_tbl
         self.n_tbl += 1
 
-        def para(parts):
+        def para(parts, c=None):
             self.n_ipara += 1
-            return paragraph_xml(BOX_PARA_BASE + self.n_ipara, t.cell_pr, parts, self)
+            pr = t.col_pr[c] if t.col_pr and c is not None else t.cell_pr   # 열마다 정렬이 다른 표(선택지 표)
+            return paragraph_xml(BOX_PARA_BASE + self.n_ipara, pr, parts, self)
 
         cap = para(t.caption) if t.caption else ""   # 표 제목이 문서 순서로 먼저라 수식 id도 먼저 받는다
-        cells = [["".join(para(seg) for seg in _split_cell_lines(parts)) for parts in row] for row in t.rows]
+        cells = [["".join(para(seg, c) for seg in _split_cell_lines(parts)) for c, parts in enumerate(row)]
+                 for row in t.rows]
+        if t.flat:   # 바깥·안쪽·칸 여백 0
+            return table_xml(TBL_ID_BASE + n, TBL_Z_BASE + n, t, cells, v_align=t.v_align, caption=cap,
+                             out_y=0, in_margin=(0, 0), cell_margin=(0, 0))
         return table_xml(TBL_ID_BASE + n, TBL_Z_BASE + n, t, cells, v_align=t.v_align, caption=cap)
 
     def title_table(self, t: TitlePart) -> str:

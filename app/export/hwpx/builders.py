@@ -106,6 +106,8 @@ class TablePart:
     caption: list | None = None   # 표 제목 조각 목록(문단 조각). 한글의 표 캡션(위쪽)이 된다
     merges: list = field(default_factory=list)   # [[행, 열, 세로 칸 수, 가로 칸 수], ...] 합친 칸 묶음(0부터). 덮인 칸은 내보내지 않는다
     v_align: str = "CENTER"   # 칸 안 세로 정렬(TOP·CENTER·BOTTOM). 선택지 그림 표는 TOP
+    flat: bool = False   # 표 바깥·안쪽·칸 여백을 모두 0으로 낸다(머리글이 있는 선택지 표) [anticipate.hwpx]
+    col_pr: list = field(default_factory=list)   # 열마다 문단 모양(비면 cell_pr 하나를 모든 칸에 쓴다). exporter가 정한다
 
     @property
     def width(self) -> int:
@@ -394,18 +396,78 @@ def _choice_grid(parsed: list, n: int, pid, layout) -> list:
     return [ParagraphSpec([TablePart(rows, widths, heights, v_align="TOP")], role="choice_grid", problem_id=pid)]
 
 
-def _choice_rows(items: list, pid, report: ExportReport, layout, safety: float, images=None):
+FLAT_MARKER_EM = 2.07    # 번호 칸 폭(em) [anticipate.hwpx 2377 / 글자 1150]
+FLAT_ROW_RATIO = 1.7     # 최소 행 높이 / 글자 크기 [anticipate.hwpx 1951 / 1150]
+
+
+def _split_tabs(parts: list) -> list:
+    """TAB 자리에서 칸별 조각 목록으로 나눈다."""
+    cells: list = [[]]
+    for p in parts:
+        if p is TAB:
+            cells.append([])
+        else:
+            cells[-1].append(p)
+    return cells
+
+
+def _choice_flat_table(header_parts, parsed: list, pid, layout):
+    """열 머리글이 있는 선택지: [번호 | 칸 × k] 표 한 개(테두리·여백 없음). 머리글과 값이 같은 열에 놓인다.
+    머리글이 2칸 이상이고 모든 선택지가 같은 칸 수이며 그림이 없을 때만 낸다(웹의 표 모드와 같은 조건). 아니면 None."""
+    if not header_parts or any(isinstance(x, Picture) for p in [header_parts, *parsed] for x in p):
+        return None
+    hrow = _split_tabs(_gap_to_tabs(header_parts, _CELL_GAP_RE))
+    body = [_split_tabs(_gap_to_tabs(p, _CELL_GAP_RE)) for p in parsed]
+    k = len(hrow)
+    if k < 2 or any(len(r) != k for r in body):
+        return None
+    font = layout.font_hwp if layout else 1000
+    pct = layout.line_spacing_pct if layout else 160
+    total = int(layout.col_w) if layout else bg.DEFAULT_COL_W
+    ratio = _eq_ratio(layout)
+    mk_w = round(FLAT_MARKER_EM * font)
+    equal = (total - mk_w) // k
+    if equal < bg.MIN_COL_EM * font:
+        return None
+    keep = lambda cell: [x for x in cell if isinstance(x, (str, Equation))]   # 글·수식만(폭을 어림할 수 있는 조각)
+    ems = [max(_cell_em(keep(r[c]), ratio) for r in [hrow, *body]) for c in range(k)]
+    if all(e * font <= NEAR_LIMIT * equal for e in ems):   # 글이 짧으면 같은 폭으로 나눈다
+        widths = [equal] * k
+        widths[-1] += total - mk_w - sum(widths)
+    else:   # 긴 칸이 있으면 글 폭에 비례해 나눈다
+        widths = bg.split_widths([max(e, bg.MIN_COL_EM) for e in ems], total - mk_w)
+    col_w = [mk_w, *widths]
+    rows = [[[], *hrow], *[[[marker(i)], *r] for i, r in enumerate(body)]]
+    heights = []
+    for row in rows:
+        best = 0
+        for cell, cw in zip(row, col_w):
+            texts = keep(cell)
+            n_eq = sum(1 for x in texts if isinstance(x, Equation))
+            n_rows = bg.line_rows(_cell_em(texts, ratio), n_eq, cw, font)
+            best = max(best, bg.body_content_height([(n_rows, n_eq > 0)], font, pct))
+        heights.append(max(round(FLAT_ROW_RATIO * font), best))
+    tp = TablePart(rows, col_w, heights, v_align="CENTER", flat=True)
+    return [ParagraphSpec([tp], role="choice_grid", problem_id=pid)]
+
+
+def _choice_rows(items: list, pid, report: ExportReport, layout, safety: float, images=None, header_parts=None):
+    """선택지 행 목록과, 머리글까지 표 하나로 냈는지(in_table)를 돌려준다. 그림을 못 찾으면 (None, False).
+    열 머리글이 있고 표로 낼 수 있으면(_choice_flat_table) 머리글 줄까지 담은 표 하나를 낸다."""
     font = layout.font_hwp if layout else 1000
     col_w = layout.col_w if layout else float("inf")
     parsed = [_choice_parts(it, k, pid, report, layout, images, safety) for k, it in enumerate(items)]
     if any(p is None for p in parsed):
-        return None   # 선택지 그림을 못 찾으면 문항을 통째로 제외한다
+        return None, False   # 선택지 그림을 못 찾으면 문항을 통째로 제외한다
+    flat = _choice_flat_table(header_parts, parsed, pid, layout)
+    if flat:
+        return flat, True
     widths = [item_width(p, font, layout.eq_font_hwp if layout else None) for p in parsed]
     n = choose_cols(widths, col_w, safety)
     if len(items) > 5:
         report.add("NOT_IMPLEMENTED", "warn", "⑥ 이상 마커는 한글에서 확인하지 않았지만 유니코드 ⑥~로 방출함", pid, "choices")
     if any(isinstance(x, Picture) for p in parsed for x in p):   # 그림이 있으면 번호가 그림 왼쪽 위에 오도록 표로 낸다
-        return _choice_grid(parsed, n, pid, layout)
+        return _choice_grid(parsed, n, pid, layout), False
     cell = col_w / n
     if max(widths) > NEAR_LIMIT * cell:
         report.add("CHOICES_NEAR_LIMIT", "warn",
@@ -425,7 +487,7 @@ def _choice_rows(items: list, pid, report: ExportReport, layout, safety: float, 
                 row.append(first)
                 row.extend(parts)
         rows.append(ParagraphSpec(row, role="choice", problem_id=pid, tab_cols=n))
-    return rows
+    return rows, False
 
 
 def build_problem_paragraphs(problem: dict, number_text: str, report: ExportReport, layout=None,
@@ -504,14 +566,13 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
     specs.extend(ParagraphSpec([p], role="figure", problem_id=pid) for p in figs["after_stem"])
     items = [it for it in (content.get("choices") or {}).get("items") or [] if it]
     if items:
-        rows = _choice_rows(items, pid, report, layout, safety, images)
+        header = (content.get("choices") or {}).get("header") or []
+        hp = _choice_parts(header, "header", pid, report, layout, images, safety) if header else None
+        rows, in_table = _choice_rows(items, pid, report, layout, safety, images, header_parts=hp)
         if rows is None:
             return None
-        header = (content.get("choices") or {}).get("header") or []
-        if header:   # 열 머리글((가) (나) (다)): 번호 없이 선택지 맨 위에 한 줄로
-            hp = _choice_parts(header, "header", pid, report, layout, images, safety)
-            if hp:
-                specs.append(ParagraphSpec(hp, role="choice", problem_id=pid))
+        if hp and not in_table:   # 열 머리글((가) (나) (다)): 표로 못 낼 때는 번호 없이 선택지 맨 위에 한 줄로
+            specs.append(ParagraphSpec(hp, role="choice", problem_id=pid))
         specs.extend(rows)
     specs.extend(ParagraphSpec([p], role="figure", problem_id=pid) for p in figs["after_choices"])
     for s in specs[:-1]:
@@ -540,7 +601,10 @@ def _split_inline_lines(inlines):
 _GAP_RE = re.compile(r"[ \u00a0\u3000]{3,}")   # 사진에서 칸을 맞추려고 띄운 긴 공백(ㄱ.  …   ㄴ.  …)
 
 
-def _gap_to_tabs(parts: list) -> list:
+_CELL_GAP_RE = re.compile(r"[ \u00a0\u3000]{2,}")   # 선택지 표의 칸 사이(웹은 공백 네 칸으로 저장한다)
+
+
+def _gap_to_tabs(parts: list, gap=_GAP_RE) -> list:
     """상자 줄 안의 긴 공백(3칸 이상)을 탭으로 바꾼다. 공백으로 칸을 맞추면 폰트·글자 크기에 따라 줄이 바뀐다.
     줄 앞뒤의 긴 공백은 버리고, 이어진 탭은 하나로 합친다."""
     out: list = []
@@ -548,7 +612,7 @@ def _gap_to_tabs(parts: list) -> list:
         if not isinstance(p, str):
             out.append(p)
             continue
-        for k, seg in enumerate(_GAP_RE.split(p)):
+        for k, seg in enumerate(gap.split(p)):
             if k and (not out or out[-1] is not TAB):
                 out.append(TAB)
             if seg:
