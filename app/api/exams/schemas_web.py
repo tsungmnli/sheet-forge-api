@@ -204,6 +204,7 @@ class StemBlockIn(_OpenIn):
 
 class ChoicesIn(_OpenIn):
     items: list[list[InlineIn]] = Field(default_factory=list)
+    header: list[InlineIn] = Field(default_factory=list)
     layout: str = "auto"
 
 

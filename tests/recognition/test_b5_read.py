@@ -129,7 +129,7 @@ class ReadCropTest(unittest.TestCase):
             self.assertEqual(parse_read_json(json.dumps(dict(base, points=bad)))["points"], None)
 
     def test_schema_requires_all_top_level_fields(self):
-        self.assertEqual(READ_SCHEMA["required"], ["stem", "choices", "figures", "uncertain", "unsupported_block", "points"])
+        self.assertEqual(READ_SCHEMA["required"], ["stem", "choices", "choices_header", "figures", "uncertain", "unsupported_block", "points"])
         self.assertTrue(READ_SCHEMA["properties"]["choices"]["nullable"])
         self.assertEqual(READ_SCHEMA["properties"]["stem"]["items"]["anyOf"][0]["properties"]["inlines"]["items"]["required"],
                          ["t", "v", "latex"])

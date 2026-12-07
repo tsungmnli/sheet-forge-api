@@ -19,7 +19,7 @@ from .segment import shrink_for_segment
 
 log = logging.getLogger("sheet_forge.recognition")
 
-PROMPT_VERSION = "read_v30"
+PROMPT_VERSION = "read_v31"
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / (PROMPT_VERSION + ".md")
 READ_LONG_SIDE = 1000       # 설계 6.1: 크롭을 긴 변 약 1,000px로(작으면 확대하지 않는다)
 DEFAULT_MAX_OUTPUT = 4096   # 설계는 약 2,000. 추론 설정(B5-3b)이 정해지기 전이라 넉넉히 둔다
@@ -196,6 +196,7 @@ def parse_read_json(text: str) -> dict:
     out = {
         "stem": _blocks(data["stem"]),
         "choices": None if choices is None else _paragraphs(choices),
+        "choices_header": _inlines(data["choices_header"]) if isinstance(data.get("choices_header"), list) else [],
         "figures": [f for f in (_figure(x) for x in figures) if f] if isinstance(figures, list) else [],
         "uncertain": [{"where": str(u.get("where", "")), "reason": str(u.get("reason", ""))}
                       for u in uncertain if isinstance(u, dict)] if isinstance(uncertain, list) else [],

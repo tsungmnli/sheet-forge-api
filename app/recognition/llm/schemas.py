@@ -52,6 +52,7 @@ READ_SCHEMA = {
     "properties": {
         "stem": {"type": "array", "items": _BLOCK},
         "choices": dict(_PARAGRAPHS, nullable=True),
+        "choices_header": dict(_INLINES, nullable=True),   # 표 모양 선택지의 열 머리글 한 줄. 없으면 null
         "figures": {"type": "array", "items": {
             "type": "object",
             "properties": {"box_2d": _BOX, "placement": {"type": "string", "enum": ["after_stem", "after_choices"]}},
@@ -63,5 +64,5 @@ READ_SCHEMA = {
         "unsupported_block": {"type": "string", "nullable": True},
         "points": {"type": "number", "nullable": True},   # 인쇄된 배점 숫자("[4점]" -> 4). 없으면 null
     },
-    "required": ["stem", "choices", "figures", "uncertain", "unsupported_block", "points"],
+    "required": ["stem", "choices", "choices_header", "figures", "uncertain", "unsupported_block", "points"],
 }

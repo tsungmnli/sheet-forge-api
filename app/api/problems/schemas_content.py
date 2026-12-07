@@ -40,6 +40,7 @@ class ExportStemBlockIn(_Loose):
 
 class ExportChoicesIn(_Loose):
     items: list[list[InlineIn]] = Field(default_factory=list)
+    header: list[InlineIn] = Field(default_factory=list)
     layout: str = "auto"
 
 

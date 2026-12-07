@@ -434,7 +434,19 @@ class Parser:
             body_toks.append(t)
         c = self.next()
         close_s = _delim_script(c, pos, "close")
-        return Delim(open_s, close_s, Parser(body_toks, self.ctx).parse_seq(in_set=open_s == "lbrace"), explicit=True)
+        body = Parser(body_toks, self.ctx).parse_seq(in_set=open_s == "lbrace")
+        if open_s is None or close_s is None:   # \\left. \\right. : 안 보이는 쪽은 떼고 보이는 쪽만 일반 괄호로 쓴다
+            for s_, role in ((open_s, "open"), (close_s, "close")):
+                if s_ is not None and s_ not in ("(", "[", ")", "]", "|"):
+                    raise MathError("지원하지 않는 \\left/\\right 구분자: 안 보이는 구분자(.)와 짝지은 %s" % s_, pos)
+            self.ctx.warnings.append("PAREN_UNPAIRED: 안 보이는 \\left./\\right.는 크기 맞춤 없는 일반 괄호로 바꿈")
+            nodes = list(body)
+            if open_s is not None:
+                nodes.insert(0, Sym(open_s, open_s, "bar" if open_s == "|" else "open", pos))
+            if close_s is not None:
+                nodes.append(Sym(close_s, close_s, "bar" if close_s == "|" else "close", pos))
+            return Group(nodes)
+        return Delim(open_s, close_s, body, explicit=True)
 
     # -- \begin{cases|matrix…} … \end{…}
     def environment(self, pos):
@@ -507,8 +519,15 @@ def _tokens_text(toks):
     return "".join(out)
 
 
+_DELIM_ALIAS = {"lparen": "(", "rparen": ")", "lbrack": "[", "rbrack": "]", "lvert": "|", "rvert": "|"}
+
+
 def _delim_script(tok, pos, role):
     v = tok.val
+    if tok.kind == "sym" and v == ".":   # 안 보이는 구분자
+        return None
+    if tok.kind == "cmd" and v in _DELIM_ALIAS:
+        return _DELIM_ALIAS[v]
     if tok.kind == "cmd" and (v in vocab.FLOOR_CEIL or v in vocab.FLOOR_CEIL.values()):
         return vocab.SYMBOLS[v][0]
     if tok.kind == "sym" and v in "([":
@@ -521,7 +540,8 @@ def _delim_script(tok, pos, role):
         return "lbrace" if vocab.ALIASES.get(v, v) == "{" else "rbrace"
     if tok.kind == "cmd" and v == "|":
         raise MathError("\\left\\| (이중선)은 지원하지 않음", pos)
-    raise MathError("지원하지 않는 \\left/\\right 구분자", pos)
+    shown = ("\\" + v) if tok.kind == "cmd" else v
+    raise MathError("지원하지 않는 \\left/\\right 구분자: %s" % shown, pos)
 
 
 # ---------------------------------------------------------------- 괄호 짝짓기

@@ -507,6 +507,11 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
         rows = _choice_rows(items, pid, report, layout, safety, images)
         if rows is None:
             return None
+        header = (content.get("choices") or {}).get("header") or []
+        if header:   # 열 머리글((가) (나) (다)): 번호 없이 선택지 맨 위에 한 줄로
+            hp = _choice_parts(header, "header", pid, report, layout, images, safety)
+            if hp:
+                specs.append(ParagraphSpec(hp, role="choice", problem_id=pid))
         specs.extend(rows)
     specs.extend(ParagraphSpec([p], role="figure", problem_id=pid) for p in figs["after_choices"])
     for s in specs[:-1]:

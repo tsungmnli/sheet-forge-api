@@ -73,6 +73,7 @@ class StemBlockOut(_OpenOut):
 
 class ChoicesOut(_OpenOut):
     items: list[list[InlineOut]] = []
+    header: list[InlineOut] = []   # 표 모양 선택지의 열 머리글 한 줄(번호 없음)
     layout: str = "auto"
 
 

@@ -115,4 +115,7 @@ def to_content(obj: dict) -> dict:
             stem.append(blk)
     ch = obj.get("choices")
     choices = {"items": [_inlines(p) for p in ch], "layout": "auto"} if ch else None
+    header = _inlines({"inlines": obj.get("choices_header") or []})
+    if choices and header:   # 표 모양 선택지의 열 머리글((가) (나) (다)): 문제 글이 아니라 선택지에 속한다
+        choices["header"] = header
     return {"stem": stem, "choices": choices, "figures": []}
