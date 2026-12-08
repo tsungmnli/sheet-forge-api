@@ -15,7 +15,7 @@ from ...table_merges import clean_merges, clean_shade
 MAX_BOX_LINES = 30
 MAX_TITLE = 20
 MAX_TABLE_ROWS = 40
-MAX_TABLE_COLS = 8
+MAX_TABLE_COLS = 12
 
 
 def inline_list(x) -> list:
@@ -126,6 +126,9 @@ def normalize_block(block: dict, bad) -> dict:
         out.pop("shade", None)
         if shade:
             out["shade"] = shade
+        out.pop("diagonal", None)
+        if block.get("diagonal") is True and ncols:
+            out["diagonal"] = True   # 왼쪽 위 칸의 대각선 머리글(첫 줄 = 열 이름, 다음 줄 = 행 이름)
         return out
     return block
 

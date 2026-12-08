@@ -44,6 +44,7 @@ _BLOCK = {"anyOf": [
                     "shade": {"type": "object",
                               "properties": {"rows": {"type": "array", "items": {"type": "integer"}},
                                              "cols": {"type": "array", "items": {"type": "integer"}}}},
+                    "diagonal": {"type": "boolean"},
                     "merges": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}}},
      "required": ["type", "rows"]},
 ]}

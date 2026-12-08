@@ -426,7 +426,10 @@ def table_xml(tbl_id: int, z_order: int, t: TablePart, cells: list, v_align: str
             if (r, c) in covered:   # 합쳐진 칸에 덮인 칸은 hp:tc를 만들지 않는다(한글 파일도 그렇다) [제안: 한글 확인 필요]
                 continue
             rs, cs = span.get((r, c), (1, 1))
-            cell_bid = t.shade_id if (r, c) in t.shaded and t.shade_id else bid
+            if (r, c) == (0, 0) and t.diagonal and t.diag_id:
+                cell_bid = t.diag_id   # 왼쪽 위 대각선 머리글 칸(음영 포함)
+            else:
+                cell_bid = t.shade_id if (r, c) in t.shaded and t.shade_id else bid
             tcs.append(
                 f'<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="{cell_bid}">'
                 f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="{v_align}" linkListIDRef="0" '
@@ -481,18 +484,28 @@ class _Ctx:
         n = self.n_tbl
         self.n_tbl += 1
 
-        def para(parts, c=None):
+        def para(parts, c=None, pr=None, ch=None):
             self.n_ipara += 1
-            pr = t.col_pr[c] if t.col_pr and c is not None else t.cell_pr   # 열마다 정렬이 다른 표(선택지 표)
-            return paragraph_xml(BOX_PARA_BASE + self.n_ipara, pr, parts, self)
+            pr = pr or (t.col_pr[c] if t.col_pr and c is not None else t.cell_pr)   # 열마다 정렬이 다른 표(선택지 표)
+            return paragraph_xml(BOX_PARA_BASE + self.n_ipara, pr, parts, self, char_pr=t.char_pr if ch is None else ch)
 
-        cap = para(t.caption) if t.caption else ""   # 표 제목이 문서 순서로 먼저라 수식 id도 먼저 받는다
-        cells = [["".join(para(seg, c) for seg in _split_cell_lines(parts)) for c, parts in enumerate(row)]
-                 for row in t.rows]
+        def cell(r, c, parts):
+            segs = _split_cell_lines(parts)
+            if t.diagonal and t.diag_pr and (r, c) == (0, 0):   # 첫 줄은 오른쪽, 다음 줄부터는 왼쪽
+                return "".join(para(seg, c, t.diag_pr[min(k, 1)]) for k, seg in enumerate(segs))
+            return "".join(para(seg, c) for seg in segs)
+
+        cap = para(t.caption, ch=0) if t.caption else ""   # 표 제목이 문서 순서로 먼저라 수식 id도 먼저 받는다(제목은 본문 크기)
+        saved_unit = self.base_unit
+        if t.eq_unit:   # 줄인 표 글자에 맞춰 칸 안 수식도 줄인다
+            self.base_unit = t.eq_unit
+        cells = [[cell(r, c, parts) for c, parts in enumerate(row)] for r, row in enumerate(t.rows)]
+        self.base_unit = saved_unit
         if t.flat:   # 바깥·안쪽·칸 여백 0
             return table_xml(TBL_ID_BASE + n, TBL_Z_BASE + n, t, cells, v_align=t.v_align, caption=cap,
                              out_y=0, in_margin=(0, 0), cell_margin=(0, 0))
-        return table_xml(TBL_ID_BASE + n, TBL_Z_BASE + n, t, cells, v_align=t.v_align, caption=cap)
+        return table_xml(TBL_ID_BASE + n, TBL_Z_BASE + n, t, cells, v_align=t.v_align, caption=cap,
+                         in_margin=(t.pad_x, 141), cell_margin=(t.pad_x, 141))
 
     def title_table(self, t: TitlePart) -> str:
         n = self.n_tbl

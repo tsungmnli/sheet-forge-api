@@ -139,6 +139,10 @@ class StyleRegistry:
         """제목 표 칸 테두리: 아래쪽만 0.5mm 실선(sample.hwpx의 borderFill 6과 같은 모양)."""
         return self._border("title")
 
+    def diag_shade_border(self) -> int:
+        """표 왼쪽 위 머리글 칸: 네 면 실선 + 대각선 `\\` + 회색(#D3D4D3) 채움(anticipate.hwpx의 borderFill 7과 같은 모양)."""
+        return self._border("diag_shade")
+
     def slash_border(self) -> int:
         """쪽 번호 상자 칸 테두리: 네 면 실선(0.12mm) + 대각선 `/`(sample.hwpx의 borderFill 7과 같은 모양)."""
         return self._border("slash")
@@ -179,6 +183,11 @@ class StyleRegistry:
             elif kind == "title":
                 body = (f'{lines}<hh:leftBorder {none}/><hh:rightBorder {none}/><hh:topBorder {none}/>'
                         f'<hh:bottomBorder type="SOLID" width="0.5 mm" color="#000000"/>{diag}')
+            elif kind == "diag_shade":   # [anticipate.hwpx borderFill 7] `\\` 대각선 + 회색 채움
+                back = '<hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="CENTER" Crooked="0" isCounter="0"/>'
+                body = (f'{back}<hh:leftBorder {solid}/><hh:rightBorder {solid}/><hh:topBorder {solid}/>'
+                        f'<hh:bottomBorder {solid}/><hh:diagonal type="SOLID" width="0.12 mm" color="#000000"/>'
+                        '<hc:fillBrush><hc:winBrush faceColor="#D3D4D3" hatchColor="#000000" alpha="0"/></hc:fillBrush>')
             elif kind == "slash":   # [sample.hwpx borderFill 7] 대각선도 0.12mm 실선
                 body = (f'{slash}<hh:leftBorder {solid}/><hh:rightBorder {solid}/><hh:topBorder {solid}/>'
                         f'<hh:bottomBorder {solid}/><hh:diagonal type="SOLID" width="0.12 mm" color="#000000"/>')

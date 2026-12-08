@@ -108,6 +108,13 @@ class TablePart:
     v_align: str = "CENTER"   # 칸 안 세로 정렬(TOP·CENTER·BOTTOM). 선택지 그림 표는 TOP
     flat: bool = False   # 표 바깥·안쪽·칸 여백을 모두 0으로 낸다(머리글이 있는 선택지 표) [anticipate.hwpx]
     col_pr: list = field(default_factory=list)   # 열마다 문단 모양(비면 cell_pr 하나를 모든 칸에 쓴다). exporter가 정한다
+    diagonal: bool = False   # 왼쪽 위 칸을 대각선 머리글 칸으로 낸다(음영 포함, 첫 줄 오른쪽·다음 줄 왼쪽 정렬) [anticipate.hwpx]
+    diag_id: int = 0   # 그 칸의 borderFill id(exporter가 정한다)
+    diag_pr: list = field(default_factory=list)   # [첫 줄 문단 모양(오른쪽), 다음 줄 문단 모양(왼쪽)]. exporter가 정한다
+    pad_x: int = 510   # 칸 좌우 여백. 칸이 좁은 본문 표는 줄인다
+    font_h: int = 0   # 칸 글자 크기(HWPUNIT). 0이면 본문 크기. 칸이 좁으면 줄인다 [anticipate.hwpx]
+    eq_unit: int = 0   # 칸 안 수식 baseUnit. 0이면 본문 수식 크기
+    char_pr: int = 0   # 칸 글자 모양 id(exporter가 font_h로 정한다). 0이면 본문
 
     @property
     def width(self) -> int:
@@ -813,9 +820,67 @@ def _cell_em(cell, ratio):
     return max(lines)
 
 
+TABLE_NOWRAP_EM = 4.0   # 이 글자 수까지의 짧은 칸 글은 한 줄에 들어가야 한다(둥/글/다처럼 세로로 쌓이지 않게)
+TABLE_MIN_COL_NEED_EM = 1.0   # 빈 열·한 글자 열에 남기는 최소 글 폭
+TABLE_FIT_SLACK = 100   # 글 폭 추정 오차 여유
+TABLE_PAD_NARROW = 141   # 좁은 표의 칸 좌우 여백
+TABLE_GAP_CLEAR = 85   # 넓힌 표와 단 가운데(구분선) 사이에 남기는 거리
+TABLE_FONT_FLOOR = 800   # 표 글자 크기 하한(HWPUNIT, 8pt) [anticipate.hwpx]
+
+
+def _table_max_width(col_w, layout) -> int:
+    """좁을 때 표를 넓힐 수 있는 한계. 단이 둘 이상이면 단 사이 간격의 절반까지(가운데 구분선은 넘지 않는다) [anticipate.hwpx]."""
+    if layout is None or layout.col_count < 2:
+        return int(col_w)
+    return int(col_w) + max(0, layout.col_gap // 2 - TABLE_GAP_CLEAR)
+
+
+def _fit_table(base: list, total: int, max_w: int, font: int):
+    """(글자 크기, 열 폭, 칸 좌우 여백). 짧은 칸 글이 한 줄에 들어갈 때까지
+    칸 여백 줄이기 → 표 넓히기 → 여백 0 순으로 해 보고, 그래도 안 되면 글자를 1pt씩 줄인다."""
+    floor = min(font, TABLE_FONT_FLOOR)
+    sizes = [font]
+    h = (font - 1) // 100 * 100
+    while h > floor:
+        sizes.append(h)
+        h -= 100
+    if sizes[-1] > floor:
+        sizes.append(floor)
+    tiers = ((total, bg.CELL_MARGIN_X), (total, TABLE_PAD_NARROW), (max_w, TABLE_PAD_NARROW), (max_w, 0))
+    for size in sizes:
+        for width, pad in tiers:
+            need = [round(max(TABLE_MIN_COL_NEED_EM, min(b, TABLE_NOWRAP_EM)) * size) + TABLE_FIT_SLACK + 2 * pad
+                    for b in base]
+            if sum(need) > width:
+                continue
+            widths = bg.split_widths([b + 2 * pad / size for b in base], width)
+            if any(w < n for w, n in zip(widths, need)):   # 긴 열이 다 가져가면: 최소 폭을 먼저 주고 남는 폭만 나눈다
+                want = [max(0, round(b * size) + 2 * pad - n) for b, n in zip(base, need)]
+                if not sum(want):
+                    want = need
+                extra = width - sum(need)
+                widths = [n + extra * q // sum(want) for n, q in zip(need, want)]
+                widths[-1] += width - sum(widths)
+            return size, widths, pad
+    return sizes[-1], bg.split_widths(base, max_w), 0
+
+
+TABLE_EVEN_EM = 6.0   # 머리글 열을 뺀 데이터 열이 모두 이만큼(글자 수) 이하로 짧으면 열 폭을 똑같이 나눈다 [anticipate.hwpx]
+
+
+def _even_data_cols(base: list) -> list:
+    """머리글 열 하나와 짧은 데이터 열 둘 이상이면 데이터 열의 글 폭을 가장 긴 열에 맞춰 같게 한다(들쭉날쭉한 열 폭 방지)."""
+    if len(base) < 3 or max(base[1:]) > TABLE_EVEN_EM:
+        return base
+    return [base[0]] + [max(base[1:])] * (len(base) - 1)
+
+
+TABLE_COMFY_COLS = 9   # 이 열 수까지는 경고 없이 낸다(머리글 열 + 데이터 8열 표가 한글에서 괜찮다고 확인됨)
+
+
 def _table_spec(block: dict, bi: int, pid, report: ExportReport, layout):
     """table 블록({"type":"table","rows":[[셀, ...], ...]}; 셀 = 인라인 목록 또는 {"inlines":[...]}) → 표 문단.
-    표 폭은 단 폭에서 샘플만큼 줄이고, 열 폭은 내용 길이에 비례해 나눈다. 모든 셀은 가운데 정렬.
+    표 폭은 단 폭에서 샘플만큼 줄이되 칸이 좁으면 넓히고(_fit_table), 열 폭은 내용 길이에 비례해 나눈다. 모든 셀은 가운데 정렬.
     행이 짧으면 빈 셀로 채운다. 칸 합치기(merges)는 내보내고, 음영은 아직 지원하지 않는다."""
     path = f"stem[{bi}]"
     col_w = layout.col_w if layout else bg.DEFAULT_COL_W
@@ -849,13 +914,22 @@ def _table_spec(block: dict, bi: int, pid, report: ExportReport, layout):
             cs = span.get((ri, j), (1, 1))[1]
             for k in range(j, j + cs):   # 가로로 합친 칸의 글 폭은 걸친 열들이 나눠 가진다
                 base[k] = max(base[k], st[0] / cs)
-    weights = [b + 2 * bg.CELL_MARGIN_X / font for b in base]
-    widths = bg.split_widths(weights, bg.table_width(col_w))
+    base = _even_data_cols(base)
+    total_w = bg.table_width(col_w)
+    size, widths, pad = _fit_table(base, total_w, _table_max_width(col_w, layout), font)
+    if size < font:
+        report.add("TABLE_FONT_SHRUNK", "info", f"표 칸에 맞춰 표 안 글자를 {size / 100:g}pt로 줄임", pid, path)
+    text_w = min(widths) - 2 * pad   # 가장 좁은 열의 글 폭
+    if ncols > TABLE_COMFY_COLS or text_w < size:   # 다 내되, 한글에서 칸이 좁게 나올 것 같으면 알린다
+        report.add("TABLE_NARROW", "warn",
+                   f"표가 {ncols}열이고 가장 좁은 열의 글 폭이 {text_w}(글자 한 칸 {int(size)})라 한글에서 칸이 좁게 나올 수 있음", pid, path)
     heights = []
     for ri, s in enumerate(stats):
         use = [(j, st) for j, st in enumerate(s) if (ri, j) not in covered and span.get((ri, j), (1, 1))[0] == 1]
         heights.append(bg.row_height([st for _, st in use],
-                                     [sum(widths[j:j + span.get((ri, j), (1, 1))[1]]) for j, _ in use], font, pct))
+                                     # row_height는 기본 칸 여백을 빼므로, 줄인 여백만큼 폭을 더해 넘긴다
+                                     [sum(widths[j:j + span.get((ri, j), (1, 1))[1]]) + 2 * (bg.CELL_MARGIN_X - pad)
+                                      for j, _ in use], size, pct))
     shade, sdropped = clean_shade(all_rows, block.get("shade")) if len(raw) == len(all_rows) else (None, 1 if block.get("shade") else 0)
     if sdropped:
         report.add("TABLE_SHADE_INVALID", "warn", f"표 음영 {sdropped}개가 올바르지 않아 칠하지 않음", pid, path)
@@ -866,7 +940,10 @@ def _table_spec(block: dict, bi: int, pid, report: ExportReport, layout):
                   if (r in srows or c in scols) and (r, c) not in covered}
     cap = block.get("caption")
     cap_parts = _paragraph_parts(_cell_inlines(cap), pid, report, float("inf"), f"{path}.caption") if cap else None
-    return ParagraphSpec([TablePart(rows, widths, heights, merges=merges, shaded=shaded, caption=cap_parts or None)],
+    return ParagraphSpec([TablePart(rows, widths, heights, pad_x=pad, merges=merges, shaded=shaded, caption=cap_parts or None,
+                                    diagonal=block.get("diagonal") is True,
+                                    font_h=size if size < font else 0,
+                                    eq_unit=round((layout.eq_font_hwp if layout else font) * size / font) if size < font else 0)],
                          role="table", problem_id=pid)
 
 

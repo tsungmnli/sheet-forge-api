@@ -107,6 +107,11 @@ def _para_id(reg: StyleRegistry, layout: LayoutContext, s: ParagraphSpec) -> int
         b.cell_pr = reg.para(ParaKey("CENTER", False, False))
         b.border_id = reg.table_border()
         b.shade_id = reg.table_shade_border() if b.shaded else 0
+        if b.font_h:   # 칸이 좁아 줄인 표 글자
+            b.char_pr = reg.char(b.font_h)
+        if b.diagonal:   # 왼쪽 위 대각선 머리글 칸: 첫 줄은 오른쪽(열 이름), 다음 줄은 왼쪽(행 이름)
+            b.diag_id = reg.diag_shade_border()
+            b.diag_pr = [reg.para(ParaKey("RIGHT", False, False)), reg.para(ParaKey("LEFT", False, False))]
         return reg.para(ParaKey("CENTER", s.keep_with_next, s.keep_lines, 0, 0, gap))
     if s.role == "title_box":  # 제목 표: 안쪽 글은 가운데 정렬, 표를 담는 문단은 왼쪽 정렬
         tp = s.parts[0]

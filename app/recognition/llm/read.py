@@ -19,7 +19,7 @@ from .segment import shrink_for_segment
 
 log = logging.getLogger("sheet_forge.recognition")
 
-PROMPT_VERSION = "read_v36"
+PROMPT_VERSION = "read_v38"
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / (PROMPT_VERSION + ".md")
 READ_LONG_SIDE = 1000       # 설계 6.1: 크롭을 긴 변 약 1,000px로(작으면 확대하지 않는다)
 DEFAULT_MAX_OUTPUT = 4096   # 설계는 약 2,000. 추론 설정(B5-3b)이 정해지기 전이라 넉넉히 둔다
@@ -142,6 +142,8 @@ def _block(b):
             log.warning("표 음영 %d개를 버림(범위 밖·모양)", sdropped)
         if shade:
             out["shade"] = shade
+        if b.get("diagonal") is True:
+            out["diagonal"] = True   # 왼쪽 위 대각선 머리글 칸. 여기서 빠뜨리면 to_content까지 못 간다
         return out
     raise ReadParseError("bad_shape")
 

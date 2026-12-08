@@ -1,7 +1,7 @@
 """B5-3b-1: 읽기 결과(read_crop의 정규화 결과) -> REST content 계약 (설계 6.3). 순수 함수, LLM 호출 없음.
 - stem 문단에 type="paragraph"를 붙이고, 조각의 null 필드를 지운다(text는 t·v만, math는 t·latex만).
 - stem의 box·table 블록은 type을 유지하고 조각을 같은 방식으로 정리한다. 저장 때 API가 하는 정리를 여기서 미리 한다: 상자 title이 없으면 빈 문자열(제목 없는 상자), 20자 넘으면 자르고, 표는 짧은 행을 빈 칸으로 채워 직사각형으로 만든다.
-- 상자 30줄, 표 40행×8열을 넘는 부분은 자른다(읽기 단계에서 걸러야 저장이 거절되지 않는다). 잘린 블록 수는 count_clamped가 센다.
+- 상자 30줄, 표 40행×12열을 넘는 부분은 자른다(읽기 단계에서 걸러야 저장이 거절되지 않는다). 잘린 블록 수는 count_clamped가 센다.
 - stem 본문 문단의 글 조각 안 줄바꿈(\\n)은 공백으로 잇는다: 사진에서 줄이 바뀐 것은 문장이 이어진 것이라서 줄바꿈이 필요 없다. 목록 표식(1. (i) 가.)으로
   시작하는 문단은 뜻 있는 줄바꿈이 있을 수 있어 그대로 두고, 표·상자·선택지는 건드리지 않는다. 읽기 결과를 저장하는 이 자리에서만 하므로 사용자가 편집기에서 넣은 줄바꿈은 지워지지 않는다.
 - choices는 문단 배열 -> {"items": [조각 배열, ...], "layout": "auto"}. 선택지가 없으면 None.
@@ -52,7 +52,7 @@ def _flatten_soft_breaks(inlines: list) -> list:
 
 
 # app/api/stem_blocks.py의 한계와 같다(어긋나면 tests/recognition/test_b5_content_limits.py가 잡는다).
-MAX_TITLE, MAX_BOX_LINES, MAX_TABLE_ROWS, MAX_TABLE_COLS = 20, 30, 40, 8
+MAX_TITLE, MAX_BOX_LINES, MAX_TABLE_ROWS, MAX_TABLE_COLS = 20, 30, 40, 12
 
 
 def _block(b: dict) -> dict:
@@ -76,6 +76,8 @@ def _block(b: dict) -> dict:
         shade, _ = clean_shade(rows, b.get("shade"))
         if shade:
             out["shade"] = shade
+        if b.get("diagonal") is True and width:
+            out["diagonal"] = True   # 왼쪽 위 대각선 머리글 칸
         return out
     return {"type": "paragraph", "inlines": _flatten_soft_breaks(_inlines(b))}
 

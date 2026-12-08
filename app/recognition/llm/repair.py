@@ -1,6 +1,6 @@
 """B5-3a-1: 읽기 결과 후처리 (설계 6.4의 0번, LLM 호출 없음). 키트 normalize.py를 이식했고 이스케이프 복구를 더했다.
 0) math 조각의 latex에서 제어문자(탭·폼피드·백스페이스·CR·LF)를 역슬래시 명령으로 되돌린다(모델이 JSON에서 역슬래시를 한 번만 써서 text 명령이 탭+ext로 풀리는 식의 경우).
-1) text 조각 안의 독립된 영문 한 글자(변수)를 math 조각으로 뺀다.
+1) text 조각 안의 독립된 영문 한 글자(변수)를 math 조각으로 뺀다. 단 사람 이름의 이니셜(`G. J.`, `Mendel, G.`)은 글로 둔다(수식으로 읽히지 않게).
 2) math 조각 안의 한글을 text 조각으로 뺀다. 단, 분수·근호·첨자처럼 { } 안에 한글이 들면(예: \frac{(거리)}{(시간)}) 쪼개면 식이 깨지므로 통째로 둔다.
 3) 이웃한 같은 종류의 조각을 합치고 빈 조각을 지운다. 줄 끝에서 쪼개진 문단을 합친다(수식만 있는 줄과 (가)·(1) 항목 줄은 합치지 않는다).
 상자·표 안의 조각도 같은 방식으로 고친다(문단 합치기는 stem 문단과 상자 줄에만 적용하고, 상자·표를 넘어 합치지 않는다).
@@ -42,9 +42,46 @@ def _fix_escapes(inl):
     return n
 
 
+_INITIALS = re.compile(r"(?<![A-Za-z\\])(?P<name>[A-Z][a-z]+,[ \t]+)?(?P<ini>(?:[A-Z]\.[ \t]?)+)(?![A-Za-z])")
+_NAME_COMMA = re.compile(r"[A-Z][a-z]+,[ \t]*$")
+_SURNAME_AHEAD = re.compile(r"\s*[A-Z][a-z]{2,}")           # `J. Mendel`: 이니셜 하나라도 바로 뒤에 영문 성이 이어지면 이름
+_SURNAME_AFTER_DOT = re.compile(r"\.\s*[A-Z][a-z]{2,}")
+_CAP_MATH = re.compile(r"^\s*(?:\\mathrm\s*\{\s*)?([A-Z])\s*\}?\s*$")
+
+
+def _initial_spans(text):
+    """사람 이름의 이니셜 자리: 이니셜이 둘 이상(G. J.)이거나 `Mendel, G.`처럼 이름 뒤 쉼표가 있거나 `J. Mendel`처럼 바로 뒤에 성이 오는 경우."""
+    spans = []
+    for m in _INITIALS.finditer(text):
+        if m.group("name") or len(re.findall(r"[A-Z]\.", m.group("ini"))) >= 2 \
+                or _SURNAME_AHEAD.match(text, m.end("ini")):
+            spans.append(m.span("ini"))
+    return spans
+
+
+def _initial_flags(inl):
+    """math 조각 하나(영문 대문자 한 글자) 바로 뒤에 `.`로 시작하는 글이 이어지고, 이름 이니셜 꼴이면 True."""
+    n = len(inl)
+    def text_of(i): return (inl[i].get("v") or "") if 0 <= i < n and inl[i]["t"] == "text" else None
+    cap = [bool(it["t"] == "math" and _CAP_MATH.match(it.get("latex") or "")) for it in inl]
+    ini = [cap[i] and (text_of(i + 1) or "").startswith(".") for i in range(n)]
+    flags = [False] * n
+    for i in range(n):
+        if not ini[i]:
+            continue
+        prev = text_of(i - 1) or ""
+        pair = (i + 2 < n and ini[i + 2] and (text_of(i + 1) or "").strip() == ".") or \
+               (i >= 2 and ini[i - 2] and (text_of(i - 1) or "").strip() == ".")
+        flags[i] = bool(pair or _NAME_COMMA.search(prev) or _SURNAME_AFTER_DOT.match(text_of(i + 1) or ""))
+    return flags
+
+
 def _split_vars(text):
     out, pos = [], 0
+    keep = _initial_spans(text)
     for m in _VAR.finditer(text):
+        if any(a <= m.start() < b for a, b in keep):
+            continue
         if m.start() > pos: out.append(_t(text[pos:m.start()]))
         out.append(_m(m.group(1))); pos = m.end()
     if pos < len(text): out.append(_t(text[pos:]))
@@ -154,9 +191,12 @@ def _merge(items):
 
 def _fix_inlines(inl):
     new = []
-    for it in inl:
+    initials = _initial_flags(inl)
+    for k, it in enumerate(inl):
         if it["t"] == "text" and it.get("v"):
             new += _split_vars(it["v"])
+        elif it["t"] == "math" and it.get("latex") and initials[k]:
+            new.append(_t(_CAP_MATH.match(it["latex"]).group(1)))   # 이름 이니셜은 수식이 아니라 글
         elif it["t"] == "math" and it.get("latex"):
             cm = _CIRCLED.match(it["latex"])
             if cm:
