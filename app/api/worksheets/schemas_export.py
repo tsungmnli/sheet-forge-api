@@ -26,6 +26,13 @@ class ExportLinkOut(BaseModel):
     problem_id: str
 
 
+class ExportRefOut(BaseModel):
+    """경고가 가리키는 문제 하나: 화면에 보일 번호 글자와 문제 확인 화면 링크용 id."""
+    problem_id: str
+    exam_id: str
+    label: str
+
+
 class ExportItemOut(BaseModel):
     code: str
     severity: Literal["info", "warn", "error"]
@@ -33,6 +40,8 @@ class ExportItemOut(BaseModel):
     problem_id: str | None = None
     where: str | None = None
     link: ExportLinkOut | None = None  # 문제 확인 화면으로 가는 링크용
+    category: Literal["content", "layout", "setting", "info"] = "setting"
+    refs: list[ExportRefOut] = Field(default_factory=list)
 
 
 class ExportReportOut(BaseModel):

@@ -233,7 +233,7 @@ class ContentPutIn(BaseModel):
 class FigureRedrawIn(BaseModel):
     """그림 AI 복원 요청. memo는 선생님 한 줄 메모(색칠할 영역 등). 비워도 된다."""
     model_config = ConfigDict(extra="forbid")
-    memo: str = Field("", max_length=300)
+    memo: str | None = Field("", max_length=300)   # 웹이 메모를 비우면 null로 온다. 비어도 기본 프롬프트로 만든다
 
 
 class FigureAddIn(BaseModel):

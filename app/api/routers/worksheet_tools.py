@@ -2,10 +2,11 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..worksheets import worksheet_tools as svc
+from ..worksheets.schemas_export import ExportRefOut
 from ..core.deps import current_user, get_session
 
 router = APIRouter()
@@ -38,6 +39,8 @@ class CheckItem(BaseModel):
     message: str
     problem_id: str | None = None
     problem_ids: list[str] | None = None
+    category: Literal["content", "layout", "setting", "info"] = "setting"
+    refs: list[ExportRefOut] = Field(default_factory=list)
 
 
 class CheckOut(BaseModel):

@@ -38,6 +38,6 @@ def export_worksheet(worksheet_id: str, request: Request, format: str = Query("j
         return Response(result.hwpx_bytes, media_type=HWPX_MEDIA, headers={
             "Content-Disposition": f"attachment; filename=\"export.hwpx\"; filename*=UTF-8''{quote(name)}",
             "X-Export-Status": report.status, "X-Export-Warnings": str(n("warn")), "X-Export-Errors": str(n("error"))})
-    return {"report": web_report(report.to_dict(), links),
+    return {"report": web_report(report.to_dict(), links, report.numbers),
             "file": {"name": name, "size": len(result.hwpx_bytes),
                      "content_base64": base64.b64encode(result.hwpx_bytes).decode("ascii")}}

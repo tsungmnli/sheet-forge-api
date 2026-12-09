@@ -19,6 +19,7 @@ class ExportReport:
     stats: dict = field(default_factory=dict)
     layout: dict = field(default_factory=dict)
     effective_preset: dict = field(default_factory=dict)
+    numbers: dict = field(default_factory=dict)   # {problem_id: 파일에 찍힌 번호}. to_dict에는 넣지 않는다
 
     def add(self, code, severity, message, problem_id=None, where=None):
         assert severity in SEVERITIES

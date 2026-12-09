@@ -14,7 +14,17 @@ from .export_source import load_problems, load_worksheet
 from ..core.messages import report_message, report_summary
 from ..core.serialize import iso
 from .hwpx_export import safe_filename
+from .report_groups import category_of, ref_label
 from ..core.settings import Settings
+
+
+class LinkMap(dict):
+    """{problem_id: exam_id}. positions는 {problem_id: (문제지 안 순서, 원래 번호)}로, 번호 글자를 만들 때 쓴다."""
+    positions: dict
+
+    def __init__(self, *args, positions=None, **kw):
+        super().__init__(*args, **kw)
+        self.positions = positions or {}
 
 
 def _figure_count(content) -> int:
@@ -39,7 +49,8 @@ def run_worksheet_export(ro_session, store, owner: str, wid: str, settings: Sett
     images = StoreImages(store, settings.max_image_bytes, settings.max_image_px)
     images = resolve_choice_crops(problems, images)   # 나눈 선택지 그림은 지금 그림에서 잘라 넣는다
     result = export_hwpx(ExportRequest(problems, preset, ExportMeta(ws.title, now, ws.subtitle), images))
-    links = {p["id"]: p["exam_id"] for p in problems}   # 리포트 link용
+    links = LinkMap({p["id"]: p["exam_id"] for p in problems},   # 리포트 link용
+                    positions={p["id"]: (i + 1, p.get("source_number")) for i, p in enumerate(problems)})
     return safe_filename(ws.title), result, links
 
 
@@ -52,11 +63,20 @@ def add_links(report: dict, links: dict) -> dict:
     return report
 
 
-def web_report(report: dict, links: dict) -> dict:
-    """웹으로 나가는 리포트: link를 붙이고, 개발자용 message를 쉬운 문장으로 바꾸고, summary를 넣는다(설계 3.1·5.7)."""
+def web_report(report: dict, links: dict, numbers: dict | None = None) -> dict:
+    """웹으로 나가는 리포트: link를 붙이고, 개발자용 message를 쉬운 문장으로 바꾸고, summary를 넣는다(설계 3.1·5.7).
+    항목마다 분류(category)와 번호 글자가 든 refs도 붙인다. numbers는 exporter가 기록한 {problem_id: 파일 번호}다."""
     add_links(report, links)
+    positions = getattr(links, "positions", {})
     for item in report["items"]:
         item["message"] = report_message(item["code"], item.get("message"))
+        pid = item.get("problem_id")
+        item["category"] = category_of(item["code"], item["severity"], bool(pid))
+        item["refs"] = []
+        if pid in links:
+            pos, src = positions.get(pid, (0, None))
+            item["refs"] = [{"problem_id": pid, "exam_id": links[pid],
+                             "label": ref_label((numbers or {}).get(pid), src, pos)}]
     report["summary"] = report_summary(report["items"])
     return report
 

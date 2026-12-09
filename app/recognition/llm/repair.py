@@ -9,6 +9,8 @@ import re
 
 from ...sub_questions import split_sub_questions, starts_with_sub_head
 from .blocks import inlines_of, is_para, iter_inlines
+from .fixups import (axis_hint, drop_dup_tail, fix_blank_labels, fix_punct_math, fix_sentence_blanks, merge_paren_relation,
+                     promote_names, split_letter_lists)
 
 _HANGUL = re.compile(r"([가-힣ㄱ-ㅎㅏ-ㅣ]+(?:[ \t]+[가-힣ㄱ-ㅎㅏ-ㅣ]+)*)")
 _VAR = re.compile(r"(?<![A-Za-z\\])([A-Za-z])(?![A-Za-z])")
@@ -212,10 +214,29 @@ def _fix_inlines(inl):
 
 # (가)·(1) 항목은 뒤에 공백이 올 때만 표식으로 본다("(가)에 알맞은 수는?"처럼 조사가 붙으면 문장의 이어짐이다)
 _MARK = re.compile(r"^\s*(?:[ㄱ-ㅎ]\s*[.．]|\(\s*단|<\s*보기\s*>\s*$|\(\s*(?:[가-하]|\d{1,2})\s*\)(?=\s))")
-_END = re.compile(r"[.?!)\]”\"'…]\s*$")
+_END = re.compile(r"[.?!)\]”’\"'…]\s*$")
+# 따옴표로 시작해 따옴표로 끝나는 줄은 따로 인쇄된 인용문(명제 등)이라 앞 문장에 잇지 않는다
+_QUOTED_LINE = re.compile(r"^\s*[‘'“\"].*[’'”\"]\s*$", re.S)
 
 
 def _plain(inl): return "".join(i["v"] if i["t"] == "text" else "§" for i in inl)
+
+
+def _open_bracket_end(inl):
+    """마지막 조각이 짝 없는 여는 괄호로 끝나는 수식인가(`n^2=3(`)."""
+    last = inl[-1]
+    if last.get("t") != "math":
+        return False
+    latex = (last.get("latex") or "").rstrip()
+    return latex.endswith(("(", "[")) and (len(latex) - 1) in _unmatched(latex)
+
+
+def _starts_blank(inl):
+    first = inl[0]
+    if first.get("t") == "blank":
+        return True
+    return (first.get("t") == "math" and (first.get("latex") or "").strip() in ("\\Box", "\\square", "□")) or \
+        (first.get("t") == "text" and (first.get("v") or "").strip() == "□")
 
 
 def _merge_paragraphs(paras):
@@ -227,8 +248,11 @@ def _merge_paragraphs(paras):
             prev, cur = out[-1]["inlines"], p["inlines"]
             pt, ct = _plain(prev), _plain(cur)
             math_only = not ct.replace("§", "").strip()   # 가운데 놓인 식 한 줄
+            if prev and cur and _open_bracket_end(prev) and _starts_blank(cur):   # `3(` 줄 다음에 빈칸이 온 것은 한 줄이다
+                out[-1]["inlines"] = _merge(prev + cur); n += 1
+                continue
             if prev and cur and prev[-1]["t"] == "text" and pt.strip() and not _END.search(pt) and not _MARK.match(ct) \
-                    and not math_only and not _BRACKET_TITLE.match(ct.strip()):   # [활동 방법]처럼 대괄호만 있는 줄은 제목이라 잇지 않는다
+                    and not math_only and not _BRACKET_TITLE.match(ct.strip()) and not _QUOTED_LINE.match(ct):   # [활동 방법]처럼 대괄호만 있는 줄은 제목이라 잇지 않는다
                 out[-1]["inlines"] = _merge(prev + [_t(" ")] + cur); n += 1
                 continue
         out.append(p)
@@ -376,14 +400,29 @@ def normalize_read(obj):
         n += _fix_escapes(inlines_of(cont, key))
         cont[key], ch = _fix_inlines(inlines_of(cont, key))
         n += ch
+        for fix in (fix_punct_math, merge_paren_relation, split_letter_lists, promote_names):   # 선생님이 자주 고친 모양: 변수 나열·도형 이름·숫자
+            cont[key], changed = fix(inlines_of(cont, key))
+            n += int(changed)
+    n += drop_dup_tail(obj.get("stem") or [])   # 앞 문단 끝에 다음 문단이 통째로 겹쳐 붙은 것
+    for blk in obj.get("stem") or []:
+        if blk.get("type") == "box":
+            n += drop_dup_tail(blk["paragraphs"])
     n += _merge_bracket_boxes(obj.get("stem") or [])
     n += _fix_subnumbers(obj.get("stem") or [])
     n += _merge_paragraphs(obj.get("stem") or [])
     for blk in obj.get("stem") or []:
         if blk.get("type") == "box":
             n += _merge_paragraphs(blk["paragraphs"])
+    fixed = fix_blank_labels(obj) + fix_sentence_blanks(obj)   # 빈칸으로 읽힌 (가)·(나) 표식
+    if fixed:
+        n += fixed
+        for _, cont, key in iter_inlines(obj):
+            cont[key] = _merge(inlines_of(cont, key))
     _check_subpoints(obj)   # 합 검사는 표지를 지우기 전에 한다
     n += _strip_tail_points(obj)
     _check_dangling(obj)
     _check_table_merges(obj)
+    hint = axis_hint(obj)
+    if hint:
+        obj.setdefault("uncertain", []).append(hint)
     return n

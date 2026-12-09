@@ -201,6 +201,8 @@ def export_hwpx(req: ExportRequest) -> ExportResult:
         if ps is None:
             continue
         emitted += 1
+        if prob.get("id"):
+            report.numbers[prob["id"]] = number.rstrip(".")   # 웹이 '몇 번 문제'를 보여 줄 때 쓴다(빠진 문항은 없다)
         label = (prob.get("source_label") or "").strip()
         pts = prob.get("points")
         subs = [b.get("points") for b in (prob.get("content") or {}).get("stem") or []

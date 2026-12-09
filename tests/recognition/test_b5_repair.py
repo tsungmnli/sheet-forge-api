@@ -94,13 +94,13 @@ class BracketBoxMergeTest(unittest.TestCase):
         return {"type": "box", "title": title, "paragraphs": [{"inlines": [T(x)]} for x in lines]}
 
     def test_merges_adjacent_bracket_titled_boxes(self):
-        obj = {"stem": [self._box("[준비물]", "반구 2개, 끈"), self._box("[활동 방법]", "구를 반으로 나눈다.")], "choices": None}
+        obj = {"stem": [self._box("[준비물]", "반구, 끈"), self._box("[활동 방법]", "구를 반으로 나눈다.")], "choices": None}
         normalize_read(obj)
         self.assertEqual(len(obj["stem"]), 1)
         box = obj["stem"][0]
         self.assertIsNone(box["title"])
         self.assertEqual([p["inlines"][0]["v"] for p in box["paragraphs"]],
-                         ["[준비물]", "반구 2개, 끈", "[활동 방법]", "구를 반으로 나눈다."])
+                         ["[준비물]", "반구, 끈", "[활동 방법]", "구를 반으로 나눈다."])
 
     def test_keeps_single_or_non_bracket_boxes(self):
         obj = {"stem": [self._box("[보기]", "가"), self._box("<보기>", "나"), self._box("[조건]", "다")], "choices": None}

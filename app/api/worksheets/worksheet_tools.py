@@ -12,7 +12,8 @@ from ..problems.problem_logic import preview
 from ..core.repo import alive
 from ..core.serialize import image_url
 from ..exams.web_service import _like
-from .worksheet_service import _load
+from .report_groups import category_of, ref_label
+from .worksheet_service import _load, assign_numbers
 
 
 def figure_missing(content: dict) -> bool:
@@ -113,4 +114,13 @@ def check_worksheet(session, owner: str, wid: str) -> dict:
     for p in exportable:
         if figure_missing(p.content):
             add("FIGURE_MISSING", "warn", "그림이 없는 문제가 있어요", problem_id=p.id)
+    # 파일에 찍힐 번호(내보내기와 같은 규칙)와 분류를 붙인다. 빠지는 문제는 원래 번호나 문제지 안 순서로 보여 준다
+    nums = assign_numbers([(p.deleted_at is not None, p.status) for p in rows], ws.preset, ws.unconfirmed_policy,
+                          [number for _, number, _ in pairs])
+    where = {p.id: (i + 1, p.exam_id, nums[i]) for i, p in enumerate(rows)}
+    for it in items:
+        ids = it.get("problem_ids") or ([it["problem_id"]] if it.get("problem_id") else [])
+        it["category"] = category_of(it["code"], it["severity"], bool(ids))
+        it["refs"] = [{"problem_id": pid, "exam_id": where[pid][1],
+                       "label": ref_label(where[pid][2], source_numbers[pid], where[pid][0])} for pid in ids if pid in where]
     return {"ready": not any(i["severity"] == "error" for i in items), "items": items}
