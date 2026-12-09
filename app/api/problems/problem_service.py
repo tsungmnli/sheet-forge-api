@@ -21,7 +21,7 @@ from ..core.clock import kst_today
 from .choice_split import check_boxes, choice_refs, is_box_piece, split_figure, strip_split
 from .figure_erase import erase_base_ref, prepare_erased
 from ..core.messages import friendly
-from .problem_logic import (MAX_FIGURES, analyze, empty_content, normalize_content, preview, preview_tex, search_text)
+from .problem_logic import (MAX_FIGURES, analyze, empty_content, heal_content, normalize_content, preview, preview_tex, search_text)
 from ..core.repo import alive, soft_delete
 from ..exams.segment_service import check_bbox, has_problem
 from ..core.serialize import POLL_MS, image_url
@@ -110,13 +110,14 @@ def _export_marks(content: dict) -> list:
 
 def problem_view(session, p: Problem) -> dict:
     seg = session.get(Segment, p.segment_id)
-    hints, blockers, has = analyze(p.content, p.ocr_meta)
+    content = heal_content(p.content)
+    hints, blockers, has = analyze(content, p.ocr_meta)
     if not has:
         blockers = [{"path": "", "code": "EMPTY_PROBLEM", "message": friendly("EMPTY_PROBLEM")}] + blockers
     return {"id": p.id, "exam_id": p.exam_id, "status": p.status, "version": p.version,
             "source": {"page_id": seg.page_id, "segment_id": seg.id, "bbox": list(seg.bbox), "number": seg.number,
                        "kind": seg.kind, "crop_url": image_url(p.crop_ref), "crop_stale": is_stale(p, seg)},
-            "content": _with_choice_urls(p.content), "points": p.points, "ocr": {"has_recognized": p.recognized is not None},
+            "content": _with_choice_urls(content), "points": p.points, "ocr": {"has_recognized": p.recognized is not None},
             "hints": hints, "export_marks": _export_marks(p.content),
             "removed_figures": (p.ocr_meta or {}).get("removed_figures") or [],
             "fail_reason": _fail_reason(p),

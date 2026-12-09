@@ -147,7 +147,7 @@ W = {"digit": 0.5, "var": 0.48, "op": 1.25, "op_rel": 1.46, "sign": 0.8, "greek"
      "frac_pad": 0.4, "sqrt_pad": 0.9, "root_idx": 0.1, "script": 0.75, "cases_pad": 0.57,
      "cell_gap": 1.0, "rm_pad": 0.55, "deco_pad": 0.72}
 # 기호별 폭(스크립트 표기 기준). 여기 없는 기호는 아래 규칙으로 추정한다.
-SYM_W = {"LEQ": 1.62, "GEQ": 1.62, "!=": 1.48, "PLUSMINUS": 1.12, "times": 1.12, "DIVIDE": 1.12, "cdot": 1.06,
+SYM_W = {"§BOX§": 3.2, "LEQ": 1.62, "GEQ": 1.62, "!=": 1.48, "PLUSMINUS": 1.12, "times": 1.12, "DIVIDE": 1.12, "cdot": 1.06,
          "->": 1.19, "IN": 1.52, "notin": 1.79, "SUBSET": 2.08, "cup": 1.66, "cap": 1.66, "inf": 1.05,
          "therefore": 1.05, "EMPTYSET": 1.05, "angle": 1.85, "TRIANGLE": 1.85, "CIRC": 1.17,
          "lbrace": 0.54, "rbrace": 0.54, "int": 1.47,

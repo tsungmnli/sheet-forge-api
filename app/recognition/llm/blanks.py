@@ -6,6 +6,8 @@
 - 입력은 바꾸지 않는다. nulls=True는 읽기 결과 모양({"t","v","latex"} 모두 있음), False는 저장된 content 모양이다."""
 import re
 
+from ...export.math.blank_box import merge_split_math
+
 _NAME = r"\(\s*[가-하]\s*\)"
 _BOX_LATEX = {"\\Box", "\\square", "\\Square", "□"}
 _AFTER_BOX = re.compile(r"^\s*(" + _NAME + ")")
@@ -95,4 +97,4 @@ def fix_blanks(inlines: list, nulls: bool = True) -> list:
                 continue
         out.append(it)
         i += 1
-    return _glue_brackets(out)
+    return merge_split_math(_glue_brackets(out))   # 빈칸 자리에서 쪼개진 수식은 \boxed 한 수식으로

@@ -2,6 +2,7 @@
 import re
 from dataclasses import dataclass, field, replace
 
+from ..math.blank_box import merge_split_math
 from ..math.convert import convert
 from ..math.split import split_hangul
 from .images import load_image
@@ -217,11 +218,55 @@ def _drop_edge_breaks(out: list) -> list:
     return res
 
 
+# 빈칸((가) 등)은 한글 수식의 BOX 명령으로 낸다(anticipate.hwpx 확인). 글자처럼 취급하는 사각형을 따로 얹으면
+# 수식 줄 끝에 붙어 분자·분모 안에 놓이지 않기 때문이다. 분자·분모·첨자 안은 `BOX{~(가)~}`, 그 밖은 `BOX{~~(가)~~}`.
+_HOLE = re.compile(r"□(?!\s*rm\b)")   # 수식 안 빈칸 자리표시자. `□ rm ABCD`(사각형 ABCD)는 제외
+
+
+def _box_script(name: str, narrow: bool) -> str:
+    pad = "~" if narrow else "~~"
+    return "BOX{" + pad + re.sub(r"[{}\\]", "", name) + pad + "}"
+
+
+def _blanks_to_box(out: list, pid, report: ExportReport, path: str) -> list:
+    """BlankPart를 수식으로 바꾼다. 같은 문단에 수식 안 자리표시자 □가 있고 개수가 빈칸 수와 같으면
+    k번째 □를 k번째 빈칸의 BOX로 바꾸고 빈칸 조각은 지운다. 아니면 빈칸마다 단독 BOX 수식을 낸다(□는 그대로)."""
+    blanks = [p for p in out if isinstance(p, BlankPart)]
+    if not blanks:
+        return out
+    holes = sum(len(_HOLE.findall(p.script)) for p in out if isinstance(p, Equation))
+    pair = holes == len(blanks)
+    if holes and not pair:
+        report.add("BLANK_HOLE_MISMATCH", "warn",
+                   f"수식 안 빈칸 자리(□) {holes}개와 빈칸 {len(blanks)}개가 맞지 않아 짝짓지 않고 따로 냄", pid, path)
+    queue = iter(blanks)
+    res: list = []
+    for p in out:
+        if isinstance(p, BlankPart):
+            if not pair:
+                res.append(Equation(_box_script(p.text, narrow=False), False, p.width_em))
+        elif pair and isinstance(p, Equation) and _HOLE.search(p.script):
+            extra = 0.0
+
+            def put(m, s=p.script):
+                nonlocal extra
+                b = next(queue)
+                extra += max(0.0, b.width_em - 1.0)
+                narrow = s[:m.start()].count("{") > s[:m.start()].count("}")   # 분수·첨자 같은 { } 안
+                return " " + _box_script(b.text, narrow) + " "
+
+            script = _HOLE.sub(put, p.script)
+            res.append(Equation(script, p.wrapped, p.width_em + extra))
+        else:
+            res.append(p)
+    return res
+
+
 def _paragraph_parts(inlines: list, pid, report: ExportReport, max_em: float, path: str = "stem",
                      keep_breaks: bool = False) -> list:
     """keep_breaks가 True이면 글 안의 줄바꿈(\\n)을 LINE_BREAK 조각으로 둔다(본문 문단 전용). 아니면 공백으로 바꾼다."""
     out: list = []
-    inlines = fold_paren_roman(inlines)   # (i), (ii)에 의하여 의 i가 수식으로 쪼개진 것을 글로 되돌린다
+    inlines = merge_split_math(fold_paren_roman(inlines))   # (i), (ii)에 의하여 의 i가 수식으로 쪼개진 것을 글로 되돌린다
 
     def add(x):
         if isinstance(x, str) and out and isinstance(out[-1], str):
@@ -263,6 +308,7 @@ def _paragraph_parts(inlines: list, pid, report: ExportReport, max_em: float, pa
                 out.append(BlankPart(v, max(BLANK_MIN_EM, _text_em(v) * BLANK_FONT_RATIO + BLANK_PAD_EM)))
         else:
             report.add("NOT_IMPLEMENTED", "warn", f"inline 종류 '{t}'는 아직 지원하지 않아 제외함", pid, where)
+    out = _blanks_to_box(out, pid, report, path)
     return _drop_edge_breaks(out) if keep_breaks else out
 
 

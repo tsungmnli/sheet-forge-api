@@ -284,9 +284,11 @@ def _f(v: float) -> str:
     return f"{v:.6f}".rstrip("0").rstrip(".")
 
 
-def _rect_xml(inst: int, x: int, y: int, w: int, h: int, solid: bool, last_w: int, paras: str) -> str:
+def _rect_xml(inst: int, x: int, y: int, w: int, h: int, solid: bool, last_w: int, paras: str,
+              top_margin: int = 283, v_align: str = "CENTER") -> str:
     """글상자 하나(hp:rect + drawText). 샘플의 모양을 그대로 따른다: orgSz는 8504 정사각형,
-    크기는 두 번째 scaMatrix 배율(w/8504, h/8504), 위치는 offset과 transMatrix 둘 다에 넣는다."""
+    크기는 두 번째 scaMatrix 배율(w/8504, h/8504), 위치는 offset과 transMatrix 둘 다에 넣는다.
+    top_margin·v_align: 안쪽 위 여백·세로 정렬. 제목이 걸쳐 들어오는 본문 글상자는 위 여백을 키우고 TOP으로 둔다."""
     line = ('<hp:lineShape color="#000000" width="33" style="SOLID" endCap="FLAT" headStyle="NORMAL" tailStyle="NORMAL" '
             'headfill="1" tailfill="1" headSz="MEDIUM_MEDIUM" tailSz="MEDIUM_MEDIUM" outlineStyle="NORMAL" alpha="0"/>'
             if solid else
@@ -306,9 +308,9 @@ def _rect_xml(inst: int, x: int, y: int, w: int, h: int, solid: bool, last_w: in
             '<hc:fillBrush><hc:winBrush faceColor="#FFFFFF" hatchColor="#000000" alpha="0"/></hc:fillBrush>'
             '<hp:shadow type="NONE" color="#B2B2B2" offsetX="0" offsetY="0" alpha="0"/>'
             f'<hp:drawText lastWidth="{last_w}" name="" editable="0">'
-            '<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" '
+            f'<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="{v_align}" linkListIDRef="0" '
             'linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">'
-            f'{paras}</hp:subList><hp:textMargin left="283" right="283" top="283" bottom="283"/></hp:drawText>'
+            f'{paras}</hp:subList><hp:textMargin left="283" right="283" top="{top_margin}" bottom="283"/></hp:drawText>'
             f'<hc:pt0 x="0" y="0"/><hc:pt1 x="{BOX_UNIT}" y="0"/><hc:pt2 x="{BOX_UNIT}" y="{BOX_UNIT}"/>'
             f'<hc:pt3 x="0" y="{BOX_UNIT}"/></hp:rect>')
 
@@ -354,7 +356,7 @@ def box_xml(base_id: int, z_order: int, geom, body_paras: str, title_para: str) 
     쪽 기준 절대좌표(PAPER) 대신 문단 기준·글자처럼 취급(PARA)이라 문항 순서가 바뀌어도 따라간다 [제안: 한글 확인 필요]."""
     w, h = geom.width, geom.height
     ident = 'e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"'
-    body = _rect_xml(base_id + 1, 0, geom.body_y, w, geom.body_h, True, w, body_paras)
+    body = _rect_xml(base_id + 1, 0, geom.body_y, w, geom.body_h, True, w, body_paras, geom.text_top, "TOP")
     title = _rect_xml(base_id + 2, geom.title_x, 0, geom.title_w, geom.title_h, False, geom.title_w, title_para)
     return (f'<hp:container id="{base_id}" zOrder="{z_order}" numberingType="PICTURE" textWrap="IN_FRONT_OF_TEXT" '
             f'textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="{base_id}">'

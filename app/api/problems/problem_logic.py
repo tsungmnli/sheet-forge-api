@@ -3,7 +3,9 @@
 content 구조는 README 6.3 그대로(stem / choices / figures). 선택지 기호와 문항 번호는 저장하지 않는다.
 """
 import re
+from copy import deepcopy
 
+from ...export.math.blank_box import merge_split_math
 from ...export.math.convert import convert
 from ..core.errors import ApiError
 from .schemas_content import ContentIn
@@ -55,6 +57,17 @@ def iter_inlines(content: dict):
     for ci, item in enumerate((content.get("choices") or {}).get("items") or []):
         for ii, inl in enumerate(item or []):
             yield f"choices/items/{ci}/{ii}", inl
+
+
+def heal_content(content: dict) -> dict:
+    """빈칸 자리에서 쪼개진 수식을 한 수식(\\boxed)으로 합친 사본. 저장값은 건드리지 않고, 사용자가 저장할 때 반영된다."""
+    c = deepcopy(content)
+    for g, _ in stem_groups(c):
+        g[:] = merge_split_math(g)
+    for item in (c.get("choices") or {}).get("items") or []:
+        if isinstance(item, list):
+            item[:] = merge_split_math(item)
+    return c
 
 
 def _bad(message: str) -> ApiError:

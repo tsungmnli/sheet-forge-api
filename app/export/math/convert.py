@@ -7,6 +7,7 @@
 """
 from dataclasses import dataclass, field
 
+from .blank_box import fill_marks, to_marks
 from .emit import est_width
 from .parser import Ctx, MathError, parse
 from .wrap import emit_wrapped, plan_wrap
@@ -47,6 +48,7 @@ def convert(latex: str, allow_documented: bool = False, *, max_width_em: float |
     ctx = Ctx()
     if not latex or not latex.strip():
         return ConvertResult("", False, error="빈 수식", error_pos=0)
+    latex, box_names = to_marks(latex)   # \boxed{\text{(가)}} → 자리표시, 끝에 BOX{~ ~}로 채움
     try:
         nodes = parse(latex, ctx)
         documented = list(ctx.documented)
@@ -56,7 +58,7 @@ def convert(latex: str, allow_documented: bool = False, *, max_width_em: float |
             return ConvertResult("", False, _dedup(ctx.warnings), f"렌더링 미확인 기호: {names}",
                                  first, 0.0, documented)
         plan = plan_wrap(nodes, float("inf") if max_width_em is None else max_width_em, breaks)
-        script = emit_wrapped(nodes, plan.cuts)
+        script = fill_marks(emit_wrapped(nodes, plan.cuts), box_names)
         warnings = _dedup(ctx.warnings)
         if plan.ignored:
             warnings.append(f"BREAK_IGNORED: 줄바꿈 후보 번호 {plan.ignored}는 범위(0~{plan.candidates - 1})를 벗어나 무시함")

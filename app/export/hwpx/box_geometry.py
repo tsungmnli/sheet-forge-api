@@ -19,6 +19,7 @@ TITLE_PAD_EM = 0.258        # 제목 글자 폭에 더하는 여유(글자 크�
                             # 고정 숫자(258)로 두면 글자를 키울수록 여유가 줄어 '< 보 기'/'>'로 갈라지므로 글자 크기에 비례시킨다
 TITLE_H_PAD = 299           # 제목 높이 = 글자 + 안쪽 여백 2 x 283 + 이 값 (샘플 1865)
 TITLE_GAP = 100             # 제목 아래쪽과 첫 글줄 사이 최소 간격
+TITLE_TOP_MIN = 850         # 제목 있는 상자의 본문 위쪽 안 여백 최소값(3mm, anticipate.hwpx의 top=850)
 V_PAD_MIN = 300             # 제목이 작아도 확보하는 위아래 여유
 PLAIN_V_PAD = 1202          # 제목 없는 상자의 위아래 여유 (샘플 (6604 - 4200) / 2)
 EQ_LINE_RATIO = 1.17        # 수식이 든 줄의 줄 높이 / 글자 크기 (샘플 1170 / 1000)
@@ -55,6 +56,7 @@ class BoxGeometry:
     title_w: int
     title_h: int
     title_x: int     # 제목 글상자의 가로 위치 (가로 가운데)
+    text_top: int = TEXT_MARGIN   # 본문 글상자의 위쪽 안 여백(textMargin top). 제목이 본문 안으로 들어오는 만큼 비워 첫 줄이 제목에 깔리지 않게 한다
 
 
 def box_width(col_w: float) -> int:
@@ -130,7 +132,7 @@ def plan_box(col_w: float, title: str, line_rows_eq: list, font: int, line_spaci
     tw, th = title_size(display_title(title), font)
     tw = min(tw, width)
     content = body_content_height(line_rows_eq, font, line_spacing_pct)
-    inset = max(th // 2 + TITLE_GAP, TEXT_MARGIN + V_PAD_MIN)
+    inset = max(th // 2 + TITLE_GAP, TEXT_MARGIN + V_PAD_MIN, TITLE_TOP_MIN)
     body_h = content + 2 * inset
     return BoxGeometry(width=width, height=th // 2 + body_h, body_y=th // 2, body_h=body_h,
-                       title_w=tw, title_h=th, title_x=(width - tw) // 2)
+                       title_w=tw, title_h=th, title_x=(width - tw) // 2, text_top=inset)

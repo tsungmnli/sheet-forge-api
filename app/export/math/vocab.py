@@ -34,6 +34,7 @@ SYMBOLS = {
     "perp": ("BOT", VERIFIED), "parallel": ("⫽", VERIFIED),
     # 사각형·빈칸 □는 한글 수식 명령이 없어 특수문자 그대로 쓴다(□ rm ABCD). \square는 같은 뜻의 다른 표기
     "Box": ("□", VERIFIED), "square": ("□", VERIFIED),
+    "blankbox": ("§BOX§", VERIFIED),   # \boxed{\text{(가)}}의 자리표시(blank_box.py). 변환 끝에 BOX{~ ~}로 채운다
     # 큰 연산자 (아래·위 첨자와 함께 쓰임)
     "sum": ("sum", VERIFIED), "int": ("int", VERIFIED),
     # 그리스 소문자
