@@ -31,6 +31,123 @@ def is_box_piece(il) -> bool:
     return isinstance(il, dict) and il.get("t") == "image" and il.get("fig") is not None
 
 
+BOGI_LABELS = "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊ"
+
+
+def split_target(fig) -> str:
+    """나눈 조각이 가는 곳: "choices"(선택지, 옛 값 포함) | "box"(<보기> 상자)."""
+    cs = (fig or {}).get("choice_split")
+    return (cs.get("target") if isinstance(cs, dict) else None) or "choices"
+
+
+def line_inlines(line) -> list:
+    return (line.get("inlines") if isinstance(line, dict) else line) or []
+
+
+def is_box_block(block) -> bool:
+    return isinstance(block, dict) and block.get("type") == "box"
+
+
+def stem_box_inlines(content):
+    for block in (content or {}).get("stem") or []:
+        if is_box_block(block):
+            for line in block.get("paragraphs") or []:
+                yield from line_inlines(line)
+
+
+def is_text_block(block) -> bool:
+    """문단·소문항 블록."""
+    return isinstance(block, dict) and block.get("type", "paragraph") in ("paragraph", "sub")
+
+
+def stem_piece_inlines(content):
+    """그림 조각이 들어갈 수 있는 stem의 모든 자리: 문단·소문항과 상자 줄."""
+    yield from stem_box_inlines(content)
+    for block in (content or {}).get("stem") or []:
+        if is_text_block(block):
+            yield from block.get("inlines") or []
+
+
+def map_inlines(content, fn):
+    """선택지·문단·소문항·상자 줄의 조각마다 fn을 적용한 사본."""
+    new = dict(content)
+    choices = content.get("choices") or {}
+    if choices.get("items"):
+        new["choices"] = {**choices, "items": [[fn(il) for il in it or []] for it in choices["items"]]}
+    if content.get("stem"):
+        new["stem"] = [{**b, "paragraphs": [{**(line if isinstance(line, dict) else {}),
+                                             "inlines": [fn(il) for il in line_inlines(line)]}
+                                            for line in b.get("paragraphs") or []]}
+                       if is_box_block(b)
+                       else {**b, "inlines": [fn(il) for il in b.get("inlines") or []]} if is_text_block(b)
+                       else b for b in content["stem"]]
+    return new
+
+
+def put_sub_pieces(stem: list, fid: str, count: int, width_mm) -> list:
+    """i번째 소문항에 i번째 그림 조각을 붙인 stem 사본. 소문항 글은 지우지 않고, 모자라면 `(n)` 소문항을 만든다."""
+    def mine(il):
+        return is_box_piece(il) and il.get("fig") == fid
+
+    stem = [{**b, "inlines": [il for il in b.get("inlines") or [] if not mine(il)]} if is_text_block(b) else b
+            for b in stem]
+    subs = [n for n, b in enumerate(stem) if isinstance(b, dict) and b.get("type") == "sub"]
+    for i in range(count):
+        piece = {"t": "image", "fig": fid, "box": i, **({"width_mm": width_mm} if width_mm else {})}
+        if i < len(subs):
+            b = stem[subs[i]]
+            stem[subs[i]] = {**b, "inlines": [*b["inlines"], piece]}
+        else:
+            at = subs[-1] + 1 if subs else len(stem)
+            stem.insert(at, {"type": "sub", "inlines": [{"t": "text", "v": f"({i + 1})"}, piece]})
+            subs.append(at)
+    return stem
+
+
+def put_box_lines(stem: list, fid: str, count: int, width_mm) -> list:
+    """<보기> 상자에 `ㄱ. + 그림 조각` 줄을 넣은 stem 사본.
+    이미 이 그림의 줄이 있으면(네모를 고쳐 다시 저장) 순서·기호·다른 줄은 두고 폭과 개수만 맞춘다.
+    처음이면 <보기> 상자(없으면 문제 글 끝에 새로 만든다)의 내용을 통째로 바꾼다."""
+    width = {"width_mm": width_mm} if width_mm else {}
+
+    def piece(i):
+        return {"t": "image", "fig": fid, "box": i, **width}
+
+    def new_line(i):
+        return {"inlines": [{"t": "text", "v": f"{BOGI_LABELS[i]}."}, piece(i)]}
+
+    def mine(il):
+        return is_box_piece(il) and il.get("fig") == fid
+
+    stem = list(stem)
+    at = next((n for n, b in enumerate(stem) if is_box_block(b)
+               and any(mine(il) for line in b.get("paragraphs") or [] for il in line_inlines(line))), None)
+    if at is not None:
+        lines, seen, last = [], set(), 0
+        for line in stem[at].get("paragraphs") or []:
+            inlines = line_inlines(line)
+            if not any(mine(il) for il in inlines):
+                lines.append(line)
+                continue
+            kept = [piece(il["box"]) if mine(il) else il for il in inlines
+                    if not (mine(il) and il.get("box", count) >= count)]
+            if any(mine(il) for il in kept):
+                seen.update(il["box"] for il in kept if mine(il))
+                lines.append({"inlines": kept})
+                last = len(lines)
+        lines[last:last] = [new_line(i) for i in range(count) if i not in seen]
+        stem[at] = {**stem[at], "paragraphs": lines}
+        return stem
+
+    box = {"type": "box", "title": "<보기>", "paragraphs": [new_line(i) for i in range(count)]}
+    at = next((n for n, b in enumerate(stem)
+               if is_box_block(b) and "보기" in str(b.get("title") or "").replace(" ", "")), None)
+    if at is None:
+        return [*stem, box]
+    stem[at] = {**stem[at], "paragraphs": box["paragraphs"]}
+    return stem
+
+
 def split_figure(content, fid):
     """content에서 fid 그림의 choice_split 표시를 가진 그림(없으면 None)."""
     for f in (content or {}).get("figures") or []:
@@ -40,16 +157,36 @@ def split_figure(content, fid):
 
 
 def strip_split(content, fid=None):
-    """나누기를 푼 content: 상자 조각과 옛 잘린 파일 조각을 선택지에서 빼고(빈 선택지는 버린다) 그림의 표시를 뗀다.
-    fid를 주면 그 그림의 상자 조각만 뺀다(그림 지울 때)."""
+    """나누기를 푼 content: 선택지·<보기> 상자의 상자 조각(과 옛 잘린 파일 조각)을 빼고 그림의 표시를 뗀다.
+    fid를 주면 그 그림 것만 뺀다. 상자에서는 조각이 있던 줄을 통째로(기호까지) 빼고, 상자 자체는 남긴다."""
     c = content or {}
-    old = set(choice_refs(c)) if fid is None else set()
-    items = [[il for il in item or [] if not (is_box_piece(il) and (fid is None or il.get("fig") == fid))
-              and not (isinstance(il, dict) and il.get("t") == "image" and il.get("ref") in old)]
-             for item in (c.get("choices") or {}).get("items") or []]
-    figures = [{k: v for k, v in f.items() if k != "choice_split"} if fid is None or f.get("id") == fid else f
-               for f in c.get("figures") or []]
-    return {**c, "choices": {**(c.get("choices") or {}), "items": [it for it in items if it]}, "figures": figures}
+    figures = c.get("figures") or []
+    target = None if fid is None else split_target(next((f for f in figures if f.get("id") == fid), None))
+
+    def mine(il):
+        return is_box_piece(il) and (fid is None or il.get("fig") == fid)
+
+    new = {**c, "figures": [{k: v for k, v in f.items() if k != "choice_split"} if fid is None or f.get("id") == fid
+                            else f for f in figures]}
+    if target in (None, "choices"):   # <보기>·소문항용 그림만 풀 때는 선택지를 건드리지 않는다
+        old = set(choice_refs(c))
+        items = [[il for il in item or [] if not mine(il)
+                  and not (isinstance(il, dict) and il.get("t") == "image" and il.get("ref") in old)]
+                 for item in (c.get("choices") or {}).get("items") or []]
+        new["choices"] = {**(c.get("choices") or {}), "items": [it for it in items if it]}
+    if c.get("stem"):
+        stem = []
+        for block in c["stem"]:
+            if is_box_block(block):
+                lines = block.get("paragraphs") or []
+                kept = [line for line in lines if not any(mine(il) for il in line_inlines(line))]
+                if len(kept) != len(lines):
+                    block = {**block, "paragraphs": kept or [{"inlines": []}]}
+            elif is_text_block(block) and any(mine(il) for il in block.get("inlines") or []):
+                block = {**block, "inlines": [il for il in block["inlines"] if not mine(il)]}
+            stem.append(block)
+        new["stem"] = stem
+    return new
 
 
 def check_boxes(data: bytes, boxes: list) -> None:
@@ -68,7 +205,7 @@ def resolve_choice_crops(problems: list, images):
     for n, prob in enumerate(problems):
         content = prob.get("content") or {}
         items = (content.get("choices") or {}).get("items") or []
-        if not any(is_box_piece(il) for it in items for il in it or []):
+        if not any(is_box_piece(il) for il in [*(x for it in items for x in it or []), *stem_piece_inlines(content)]):
             continue
         crops: dict = {}   # fid → [ImageData | None]
 
@@ -88,22 +225,19 @@ def resolve_choice_crops(problems: list, images):
             lst = crops[fid]
             return lst[box] if isinstance(box, int) and 0 <= box < len(lst) else None
 
-        new_items = []
-        for k, it in enumerate(items):
-            out = []
-            for il in it or []:
-                if is_box_piece(il):
-                    img = crop_of(il["fig"], il.get("box"))
-                    rest = {a: b for a, b in il.items() if a not in ("fig", "box", "url")}
-                    if img is not None:
-                        ref = f"crop~{n}~{il['fig']}~{il.get('box')}"
-                        extra[ref] = img
-                        rest["ref"] = ref
-                    out.append(rest)
-                else:
-                    out.append(il)
-            new_items.append(out)
-        problems[n] = {**prob, "content": {**content, "choices": {**content["choices"], "items": new_items}}}
+        def fill(il):
+            if not is_box_piece(il):
+                return il
+            img = crop_of(il["fig"], il.get("box"))
+            rest = {a: b for a, b in il.items() if a not in ("fig", "box", "url", "rect")}
+            rest["split_piece"] = True   # 내보내기가 문단·소문항에서는 나눈 조각만 그림으로 낸다
+            if img is not None:
+                ref = f"crop~{n}~{il['fig']}~{il.get('box')}"
+                extra[ref] = img
+                rest["ref"] = ref
+            return rest
+
+        problems[n] = {**prob, "content": map_inlines(content, fill)}
     return provider
 
 

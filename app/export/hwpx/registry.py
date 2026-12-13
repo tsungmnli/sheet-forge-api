@@ -120,6 +120,7 @@ class StyleRegistry:
         self._num_xml: list = []
         self._first_bullet_id = next_bullet_id(header_xml)
         self._bullet_ids: dict = {}   # 글머리표 문자 → hh:bullet id. 번호와 달리 세지 않으므로 문자마다 하나만 만든다
+        self._styled_ids: dict = {}   # (바탕 charPr id, 서식 mask) → charPr id
         self._char_ids: dict = {}   # (글자 높이 HWPUNIT, 글꼴 이름 또는 None=본문 글꼴) → charPr id
 
     def _border(self, kind: str) -> int:
@@ -156,8 +157,22 @@ class StyleRegistry:
         처음 쓸 때 새로 추가한다(header_patch가 만든다)."""
         key = (height, font)
         if key not in self._char_ids:
-            self._char_ids[key] = self._first_char_id + len(self._char_ids)
+            self._char_ids[key] = self._next_char_id()
         return self._char_ids[key]
+
+    def _next_char_id(self) -> int:
+        return self._first_char_id + len(self._char_ids) + len(self._styled_ids)
+
+    def styled_char(self, base: int, mask: int) -> int:
+        """글자 모양 base에 서식(text_style의 mask)을 더한 글자 모양. 처음 쓸 때 새로 추가한다."""
+        key = (base, mask)
+        if key not in self._styled_ids:
+            self._styled_ids[key] = self._next_char_id()
+        return self._styled_ids[key]
+
+    @property
+    def new_styled_chars(self) -> list:
+        return [(cid, base, mask) for (base, mask), cid in self._styled_ids.items()]
 
     @property
     def new_chars(self) -> list:

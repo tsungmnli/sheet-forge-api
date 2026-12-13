@@ -332,6 +332,8 @@ class Parser:
             return Sqrt(self.parse_arg(), index)
         if name in ("mathrm", "mathit", "mathbb", "text"):
             return self.text_like(name, tok)
+        if name == "textcircled":
+            return self.circled(tok)
         if name in ("stackrel", "overset") and self.peek().kind == "lbrace":
             # 호: 수식 편집기(MathLive)의 호 버튼은 \\stackrel{\\frown}{AB}를 낸다 → 한글 arch{rm AB}
             t, i = self.t, self.i
@@ -422,7 +424,23 @@ class Parser:
             return TextN(text)
         if name == "mathit":
             return ItGroup(sub)
+        if name == "mathrm" and isinstance(sub, list) and len(sub) == 1 and isinstance(sub[0], Rm):
+            return sub[0]   # \operatorname{\mathrm{cm}}처럼 겹친 것은 한 번만
         return Rm(sub)
+
+    # -- \textcircled
+    def circled(self, tok):
+        parts = []
+        if self.peek().kind == "lbrace":
+            self.next()
+            while self.peek().kind not in ("rbrace", "end"):
+                parts.append(self.next())
+            if self.next().kind != "rbrace":
+                raise MathError("{ 가 닫히지 않음", tok.pos)
+        char = _CIRCLED.get(_tokens_text(parts))
+        if char is None:
+            raise MathError("\\textcircled는 숫자(1~20)·ㄱ~ㅎ·가~하·영문자 하나만 지원함", tok.pos)
+        return Sym(char, "textcircled", pos=tok.pos)
 
     # -- \left … \right
     def left_right(self, pos):
@@ -525,6 +543,49 @@ def _tokens_text(toks):
         else:
             end = None
     return "".join(out)
+
+
+# \textcircled{…} → 원문자 한 글자
+_CIRCLED = {**{str(n): chr(0x2460 + n - 1) for n in range(1, 21)},                        # ①~⑳
+            **{c: chr(0x3260 + i) for i, c in enumerate("ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ")},      # ㉠~㉭
+            **{c: chr(0x326E + i) for i, c in enumerate("가나다라마바사아자차카타파하")},      # ㉮~㉻
+            **{chr(ord("a") + i): chr(0x24D0 + i) for i in range(26)},                    # ⓐ~ⓩ
+            **{chr(ord("A") + i): chr(0x24B6 + i) for i in range(26)}}                    # Ⓐ~Ⓩ
+_CIRCLED_PIECE = re.compile(r"\\textcircled\s*\{\s*([^{}\s]+)\s*\}|([①-⑳㉠-㉻ⓐ-ⓩⒶ-Ⓩ])|(\\sim(?![A-Za-z]))|(,)|(\\(?:to|rightarrow|longrightarrow)(?![A-Za-z]))|\\[ ,;:!]|[\s~]")
+
+
+_SLASHED_CIRCLED = re.compile(r"(?<!\\)\\(?=[①-⑳㉠-㉻ⓐ-ⓩⒶ-Ⓩ])")
+
+
+def unslash_circled(latex: str) -> str:
+    """원문자 앞에 잘못 붙은 역슬래시(\\㉠)를 뗀다. 그런 명령은 없어서 편집기에서 빨갛게 보인다."""
+    return _SLASHED_CIRCLED.sub("", latex)
+
+
+def circled_text(latex: str):
+    """원문자와 물결·쉼표·화살표만 있는 수식(①∼⑤, ㉠ → ㉡)이면 그대로 쓸 글, 아니면 None. 이런 것은 수식이 아니라 글로 내보낸다."""
+    latex = unslash_circled(latex)
+    out, pos, found = [], 0, False
+    while pos < len(latex):
+        m = _CIRCLED_PIECE.match(latex, pos)
+        if not m:
+            return None
+        if m.group(1) is not None:
+            if m.group(1) not in _CIRCLED:
+                return None
+            out.append(_CIRCLED[m.group(1)])
+            found = True
+        elif m.group(2):
+            out.append(m.group(2))
+            found = True
+        elif m.group(3):
+            out.append("~")
+        elif m.group(4):
+            out.append(", ")
+        elif m.group(5):
+            out.append(" → ")
+        pos = m.end()
+    return "".join(out) if found else None
 
 
 _DELIM_ALIAS = {"lparen": "(", "rparen": ")", "lbrack": "[", "rbrack": "]", "lvert": "|", "rvert": "|"}

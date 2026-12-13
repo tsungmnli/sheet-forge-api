@@ -50,7 +50,7 @@ class ReportScenarios(unittest.TestCase):
     """리포트 코드 중 앞 마일스톤 테스트에 없던 것과, 리포트 구조 자체."""
 
     def test_text_format_ignored(self):
-        r = run([prob(T("굵게", bold=True), pid="px")])
+        r = run([prob(T("굵게", fmt="color"), pid="px")])
         it = items_of(r, "TEXT_FORMAT_IGNORED")[0]
         self.assertEqual((it.severity, it.problem_id, it.where), ("info", "px", "stem[0].inline[0]"))
 

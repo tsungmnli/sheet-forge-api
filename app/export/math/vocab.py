@@ -119,7 +119,7 @@ UNICODE_CMD = {
 ALIASES = {
     "dfrac": "frac", "tfrac": "frac", "cfrac": "frac", "leq": "le", "geq": "ge", "neq": "ne",
     "rightarrow": "to", "implies": "Rightarrow", "iff": "Leftrightarrow", "lbrace": "{", "rbrace": "}",
-    "varnothing": "emptyset", "dots": "ldots", "bmod": "mod", "boldsymbol": "mathbf", "bm": "mathbf", "dbinom": "binom", "tbinom": "binom", "textrm": "mathrm", "text": "text", "mathbb": "mathbb",
+    "varnothing": "emptyset", "dots": "ldots", "bmod": "mod", "boldsymbol": "mathbf", "bm": "mathbf", "dbinom": "binom", "tbinom": "binom", "operatorname": "mathrm", "textrm": "mathrm", "text": "text", "mathbb": "mathbb",
     "lvert": "|", "rvert": "|", "vert": "|", "overline": "overline", "bar": "overline", "displaystyle": "displaystyle",
     "varsubsetneq": "subsetneq", "subsetneqq": "subsetneq", "smallsetminus": "setminus",
     "overgroup": "overparen", "wideparen": "overparen", "overarc": "overparen",   # 호(arc)를 나타내는 같은 뜻의 표기

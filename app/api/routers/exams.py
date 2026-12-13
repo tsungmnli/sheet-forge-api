@@ -75,7 +75,7 @@ async def upload_pages(exam_id: str, files: list[UploadFile] = File(...), owner:
                        store=Depends(get_store), session: Session = Depends(get_session),
                        settings: Settings = Depends(get_settings)):
     """사진 올리기(multipart, 필드 이름 `files`, 여러 장). 보정·문제 칸 나누기는 작업자가 이어서 한다."""
-    if len(files) > settings.max_pages_per_exam:
+    if 0 < settings.max_pages_per_exam < len(files):
         raise ApiError(422, "TOO_MANY_PAGES")
     prepared = []
     for f in files:

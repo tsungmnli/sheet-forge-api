@@ -12,6 +12,7 @@ import re
 from ...export.hwpx.list_marker import detect_list_item, fold_paren_roman
 from ...sub_questions import paragraph_to_blocks
 from ...table_merges import clean_merges, clean_shade
+from .styles import styled
 
 
 def _inline(i: dict) -> dict:
@@ -19,7 +20,7 @@ def _inline(i: dict) -> dict:
         return {"t": "math", "latex": i["latex"]}
     if i["t"] == "blank":
         return {"t": "blank", "v": i["v"]}
-    return {"t": "text", "v": i["v"]}
+    return styled({"t": "text", "v": i["v"]}, i)
 
 
 def _inlines(p: dict) -> list:
@@ -59,8 +60,11 @@ def _block(b: dict) -> dict:
     t = b.get("type", "paragraph")
     if t == "box":
         title = (b.get("title") or "").strip()[:MAX_TITLE].strip()   # 없으면 "" = 제목 없는 상자
-        return {"type": "box", "title": title,
-                "paragraphs": [{"inlines": _inlines(p)} for p in b["paragraphs"][:MAX_BOX_LINES]]}
+        out = {"type": "box", "title": title,
+               "paragraphs": [{"inlines": _inlines(p)} for p in b["paragraphs"][:MAX_BOX_LINES]]}
+        if b.get("cols") in (2, 3):   # 사진의 항목 열 수(2열·3열). 그 밖의 값은 버린다
+            out["cols"] = int(b["cols"])
+        return out
     if t == "table":
         rows = [[[_inline(i) for i in cell] for cell in row[:MAX_TABLE_COLS]] for row in b["rows"][:MAX_TABLE_ROWS]]
         width = max((len(r) for r in rows), default=0)

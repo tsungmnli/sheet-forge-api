@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from .builders import (BLANK_FONT_RATIO, BlankPart, BoxPart, Equation, ParagraphSpec, Picture, TablePart, TitlePart,
+from .builders import (BLANK_FONT_RATIO, BOX_ROW_GAP_EM, BlankPart, BoxPart, Equation, ParagraphSpec, Picture, TablePart, TitlePart,
                        blank_paragraph, build_problem_paragraphs, clean_text, is_essay, title_box_spec)
 from .errors import EmptyExportError, MissingNumberError, UnconfirmedProblemError
 from .header_patch import patch_header
@@ -102,6 +102,11 @@ def _assign_blanks(reg: StyleRegistry, layout: LayoutContext, specs: list) -> No
 
 def _para_id(reg: StyleRegistry, layout: LayoutContext, s: ParagraphSpec) -> int:
     gap = round(layout.font_hwp * s.gap_em) if s.gap_em else 0   # 소문항 안 표·상자·이어지는 글 위 간격
+    if s.tab_w:   # 소문항 그림의 번호 줄·그림 줄: 열 균등 탭. 그림 줄은 줄 간격 100%
+        tab = reg.tab(s.tab_w, s.tab_cols) if s.tab_cols > 1 else 0
+        return reg.para(ParaKey("LEFT", s.keep_with_next, s.keep_lines, tab, 100 if s.pic_line else 0, gap))
+    if s.role == "caption":  # 그림·상자 캡션: 글 크기 그대로, 정렬은 선생님이 고른 값(기본 가운데)
+        return reg.para(ParaKey(s.align or "CENTER", s.keep_with_next, s.keep_lines, 0, 0, gap))
     if s.role == "table":  # 표: 칸 안 문단은 가운데 정렬, 표를 담는 문단도 가운데 정렬
         b = s.parts[0]
         b.cell_pr = reg.para(ParaKey("CENTER", False, False))
@@ -124,8 +129,20 @@ def _para_id(reg: StyleRegistry, layout: LayoutContext, s: ParagraphSpec) -> int
         b = s.parts[0]
         tab = reg.tab(b.tab_w, b.tab_cols) if b.tab_cols > 1 else 0   # 긴 공백 자리는 열 균등 탭 정지
         b.body_pr = reg.para(ParaKey("LEFT", False, False, tab))
-        b.line_prs = [reg.para(ParaKey("LEFT", False, False, tab, 0, 0, kind, group)) if kind else b.body_pr
-                      for kind, group in b.line_lists]   # 목록 줄은 한글 문단 번호가 붙는 문단 모양
+        def line_pr(i):   # 목록 줄은 한글 문단 번호가 붙는 문단 모양, 그림 줄은 줄간격 100%, 둘째 행부터의 기호 줄은 위 간격
+            kind, group = b.line_lists[i] if i < len(b.line_lists) else ("", "")
+            mark = b.line_marks[i] if i < len(b.line_marks) else ""
+            if mark == "pic":
+                return reg.para(ParaKey("LEFT", False, False, tab, 100))
+            if mark == "gap":
+                return reg.para(ParaKey("LEFT", False, False, tab, 0, round(layout.font_hwp * BOX_ROW_GAP_EM)))
+            return reg.para(ParaKey("LEFT", False, False, tab, 0, 0, kind, group)) if kind else b.body_pr
+        b.line_prs = [line_pr(i) for i in range(len(b.lines))] if (b.line_lists or b.line_marks) else []
+        for t in (p for ln in b.lines for p in ln if isinstance(p, TablePart)):   # 2열 상자의 표: 테두리 없음, 번호는 칸 문단에
+            t.border_id = reg.plain_border()
+            t.cell_pr = b.body_pr
+            t.cell_prs = [[reg.para(ParaKey("LEFT", False, False, 0, 0, 0, k, g)) if k else b.body_pr for k, g in row]
+                          for row in t.cell_lists]
         b.title_pr = reg.para(ParaKey("CENTER", False, False)) if b.title else 0
         return reg.para(ParaKey("LEFT", s.keep_with_next, s.keep_lines, 0, 0, gap))
     if s.role == "choice_grid":  # 그림이 든 선택지: 번호 칸+내용 칸 표(테두리 없음). 칸 안 글은 왼쪽 정렬
@@ -252,6 +269,9 @@ def export_hwpx(req: ExportRequest) -> ExportResult:
         for p in s.parts:
             if isinstance(p, Picture):
                 yield p
+            elif isinstance(p, BoxPart):   # 상자 안 그림
+                for ln in p.lines:
+                    yield from (q for q in ln if isinstance(q, Picture))
             elif isinstance(p, TablePart):
                 for row in p.rows:
                     for cell in row:
@@ -284,8 +304,8 @@ def export_hwpx(req: ExportRequest) -> ExportResult:
         mark = HeaderMarkStyle(mark_text, hp("LEFT"), hp("RIGHT"), hp("CENTER"), reg.title_border(), reg.char(HEADER_MARK_PT))
         report.add("HEADER_MARK_ESTIMATED", "info", "머리 표식 크기·위치는 샘플을 따른 값 [제안: 한글 확인 필요]")
     # S4
+    section = render_section(tpl.text("Contents/section0.xml"), layout, paragraphs, footer, title_on, mark, registry=reg)
     new_header = patch_header(header, layout, preset.typography.font_name, reg)
-    section = render_section(tpl.text("Contents/section0.xml"), layout, paragraphs, footer, title_on, mark)
     # S5
     parts = strip_preview(tpl.copy_parts())
     parts["Contents/header.xml"] = new_header.encode("utf-8")

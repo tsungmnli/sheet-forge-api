@@ -101,14 +101,14 @@ def split_figure_into_choices(pid: str, fid: str, body: ChoiceSplitIn, response:
                               store=Depends(get_store)):
     """그림 한 장을 상자(비율 좌표, ①부터 순서) 여러 개로 잘라 선택지 그림으로 넣는다. AI를 부르지 않는다.
     선택지 내용은 통째로 바뀌고, 원래 그림은 내보내기에서 빠진다."""
-    return _with_etag(svc.split_choices(session, store, owner, pid, fid, body.boxes, body.width_mm), response)
+    return _with_etag(svc.split_choices(session, store, owner, pid, fid, body.boxes, body.width_mm, body.target), response)
 
 
 @router.delete("/problems/{pid}/choice-split", response_model=ProblemOut, responses={**ok(), **ERR_WRITE})
-def clear_choice_split(pid: str, response: Response, owner: str = Depends(current_user),
+def clear_choice_split(pid: str, response: Response, fid: str | None = None, owner: str = Depends(current_user),
                        session: Session = Depends(get_session), store=Depends(get_store)):
     """나누기를 푼다(잘린 선택지 그림을 지우고 원래 그림을 되살린다)."""
-    return _with_etag(svc.clear_choice_split(session, store, owner, pid), response)
+    return _with_etag(svc.clear_choice_split(session, store, owner, pid, fid), response)
 
 
 @router.put("/problems/{pid}/figures/{fid}/region", status_code=202, response_model=ProblemOut,

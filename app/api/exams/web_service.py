@@ -1,5 +1,5 @@
 """시험지·사진 서비스 함수 (웹 REST API 설계 5.2·5.3). 커밋은 여기서 한다."""
-from sqlalchemy import func, or_, select, tuple_, update
+from sqlalchemy import exists, func, or_, select, tuple_, update
 
 from ...db.ids import new_id
 from ...db.models import Exam, Page, Problem, Segment
@@ -11,13 +11,28 @@ from ..core.serialize import POLL_MS, exam_out, is_active, page_detail, page_out
 from ..problems.crop_stale import REREAD_UNITS, has_work_to_lose, stale_rows
 
 
+def _problem_count(status: str):
+    """시험지의 살아 있는 문제 중 해당 상태의 개수(홈의 할 일과 같은 기준: 사진·칸도 살아 있어야 한다)."""
+    return (select(func.count(Problem.id)).select_from(Problem)
+            .join(Segment, Segment.id == Problem.segment_id).join(Page, Page.id == Segment.page_id)
+            .where(Problem.exam_id == Exam.id, Problem.deleted_at.is_(None), Segment.deleted_at.is_(None),
+                   Page.deleted_at.is_(None), Problem.status == status).scalar_subquery())
+
+
 def _exam_query(owner: str):
     pc = select(func.count(Page.id)).where(Page.exam_id == Exam.id, Page.deleted_at.is_(None)).scalar_subquery()
     pk = select(func.count(Segment.id)).where(Segment.exam_id == Exam.id, Segment.deleted_at.is_(None),
                                               Segment.marked.is_(True)).scalar_subquery()
     ac = select(func.count(Page.id)).where(Page.exam_id == Exam.id, Page.deleted_at.is_(None),
                                            Page.processing["state"].astext.in_(["queued", "running"])).scalar_subquery()
-    return select(Exam, pc.label("page_count"), pk.label("picked_count"), ac.label("active_count")).where(*alive(Exam, owner))
+    # 고른 칸 중 아직 문제가 없는(읽기를 시작하지 않은) 칸
+    un = select(func.count(Segment.id)).where(
+        Segment.exam_id == Exam.id, Segment.deleted_at.is_(None), Segment.marked.is_(True),
+        ~exists().where(Problem.segment_id == Segment.id, Problem.deleted_at.is_(None))).scalar_subquery()
+    return select(Exam, pc.label("page_count"), pk.label("picked_count"), ac.label("active_count"),
+                  _problem_count("needs_review").label("needs_review"), _problem_count("confirmed").label("confirmed"),
+                  un.label("unread_count"), _problem_count("recognizing").label("recognizing"),
+                  _problem_count("failed").label("failed")).where(*alive(Exam, owner))
 
 
 def _like(s: str) -> str:
@@ -85,7 +100,7 @@ def create_pages(session, store, settings, owner: str, exam_id: str, prepared: l
     _require_exam(session, owner, exam_id)
     count, maxpos = session.execute(select(func.count(Page.id), func.max(Page.position)).where(
         Page.exam_id == exam_id, Page.deleted_at.is_(None))).one()
-    if count + len(prepared) > settings.max_pages_per_exam:
+    if 0 < settings.max_pages_per_exam < count + len(prepared):
         raise ApiError(422, "TOO_MANY_PAGES")
     pos = (maxpos if maxpos is not None else -1) + 1
     refs, pages = [], []

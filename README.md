@@ -145,7 +145,7 @@ docker build -t sheet-forge-api .
 | `DAILY_READ_LIMIT` | 200 | 하루 읽기 한도(한국 시간 기준, 다시 읽기는 2배로 계산) |
 | `MAX_PROBLEMS`, `MAX_FIGURES` | 200, 200 | 문제지당 문항·그림 수 상한 |
 | `MAX_IMAGE_BYTES`, `MAX_IMAGE_PX` | 5MB, 8000 | 그림 한 장의 크기·변 길이 상한 |
-| `MAX_PHOTO_BYTES`, `MAX_PAGES_PER_EXAM` | 20MB, 30 | 사진 한 장 크기, 시험지당 사진 수 상한 |
+| `MAX_PHOTO_BYTES`, `MAX_PAGES_PER_EXAM` | 20MB, 0 | 사진 한 장 크기, 시험지당 사진 수 상한(0이면 제한 없음) |
 | `MAX_READ_BATCH` | 50 | 한 번에 읽을 수 있는 문제 수 |
 | `MAX_BODY_BYTES` | 32MB | 요청 하나의 크기. 올리면 앞단 프록시의 본문 제한도 같이 올리세요 |
 | `WORKER_POLL_S` | 2 | 작업자가 새 작업을 확인하는 간격(초) |

@@ -18,7 +18,12 @@ SEGMENT_SCHEMA = {
 _INLINE = {"type": "object",
            "properties": {"t": {"type": "string", "enum": ["text", "math", "blank"]},
                           "v": {"type": "string", "nullable": True},
-                          "latex": {"type": "string", "nullable": True}},
+                          "latex": {"type": "string", "nullable": True},
+                          # 인쇄된 글 서식. 서식이 있는 글 조각에만 true로 쓴다(없으면 생략)
+                          "bold": {"type": "boolean", "nullable": True},
+                          "italic": {"type": "boolean", "nullable": True},
+                          "underline": {"type": "boolean", "nullable": True},
+                          "strike": {"type": "boolean", "nullable": True}},
            "required": ["t", "v", "latex"]}
 _PARAGRAPHS = {"type": "array", "items": {"type": "object",
                                           "properties": {"inlines": {"type": "array", "items": _INLINE}},
@@ -35,7 +40,8 @@ _BLOCK = {"anyOf": [
     {"type": "object",
      "properties": {"type": {"type": "string", "enum": ["box"]},
                     "title": {"type": "string", "nullable": True},
-                    "paragraphs": _PARAGRAPHS},
+                    "paragraphs": _PARAGRAPHS,
+                    "cols": {"type": "integer", "nullable": True}},   # 사진에서 항목이 두 열이면 2, 세 열이면 3
      "required": ["type", "title", "paragraphs"]},
     {"type": "object",
      "properties": {"type": {"type": "string", "enum": ["table"]},

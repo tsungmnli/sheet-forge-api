@@ -76,7 +76,7 @@ def figures_with_slots(raw_figures, unsupported_block: str | None = None) -> tup
                     "clean_ref": None, "use": "clean", "placement": v["placement"],
                     "width_mm": FIGURE_WIDTH_MM, "state": "processing"})
         afters.append(v["after"])
-    if unsupported_block == "figure_choices" and out:
+    if unsupported_block in ("figure_choices", "figure_box") and out:   # 선택지·<보기>가 그림: 기호까지 담게 늘린다
         k = max(range(len(out)), key=lambda i: out[i]["bbox"][3])   # _pad_choices_figure가 고르는 그림과 같다
         afters[k] = None
         _pad_choices_figure(out)

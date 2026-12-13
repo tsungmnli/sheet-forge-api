@@ -12,6 +12,8 @@
 import math
 from dataclasses import dataclass
 
+from .text_style import strip_marks
+
 BOX_WIDTH_TRIM = 210        # 상자 폭 = 단 폭 - 이 값 (샘플 25795 → 25585)
 DEFAULT_COL_W = 25795       # layout이 없을 때(테스트) 쓰는 단 폭
 TEXT_MARGIN = 283           # drawText textMargin (샘플)
@@ -30,7 +32,7 @@ CH_HANGUL, CH_ASCII, CH_SPACE = 1.0, 0.55, 0.4
 
 
 def text_em(s: str) -> float:
-    return sum(CH_SPACE if c == " " else CH_ASCII if c.isascii() else CH_HANGUL for c in s)
+    return sum(CH_SPACE if c == " " else CH_ASCII if c.isascii() else CH_HANGUL for c in strip_marks(s))
 
 
 CH_TITLE_BRACKET = 1.0   # 제목의 < > 한 글자 폭(em). 한글 글꼴에서 이 기호는 영문 폭(0.55)보다 넓어 상자가 모자라 '>'가 아래로 넘어간다 [제안, 한글에서 확인 필요]
@@ -39,7 +41,7 @@ CH_TITLE_BRACKET = 1.0   # 제목의 < > 한 글자 폭(em). 한글 글꼴에서
 def title_em(s: str) -> float:
     """제목 글자 폭(em). text_em과 같되 < > 〈 〉는 한 글자 폭으로 센다(제목 상자 폭 전용)."""
     return sum(CH_TITLE_BRACKET if c in "<>〈〉" else CH_SPACE if c == " " else CH_ASCII if c.isascii() else CH_HANGUL
-               for c in s)
+               for c in strip_marks(s))
 
 
 def display_title(title: str) -> str:
@@ -79,8 +81,9 @@ def body_content_height(lines: list, font: int, line_spacing_pct: int) -> int:
     """lines: [(줄 수, 수식 포함 여부), ...] → 글줄을 모두 쌓은 높이(마지막 줄 뒤 간격 제외)."""
     spacing = round(font * (line_spacing_pct - 100) / 100)
     total, h = 0, 0
-    for rows, has_eq in lines:
-        lh = round(font * EQ_LINE_RATIO) if has_eq else font
+    for item in lines:   # (줄 수, 수식 여부) 또는 (줄 수, 수식 여부, 한 줄 높이) — 그림 줄은 높이를 직접 준다
+        rows, has_eq = item[0], item[1]
+        lh = item[2] if len(item) > 2 else round(font * EQ_LINE_RATIO) if has_eq else font
         h += rows * lh
         total += rows
     return h + max(0, total - 1) * spacing

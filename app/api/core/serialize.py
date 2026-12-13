@@ -18,8 +18,10 @@ def is_active(processing) -> bool:
     return (processing or {}).get("state") in ("queued", "running")
 
 
-def next_action(page_count: int, picked_count: int, unread_count: int, needs_review: int, confirmed: int) -> str:
-    """시험지 화면의 '다음에 할 일'. 서버가 계산해 화면과 내보내기가 같은 규칙을 쓴다."""
+def next_action(page_count: int, picked_count: int, unread_count: int, needs_review: int, confirmed: int,
+                recognizing: int = 0, failed: int = 0) -> str:
+    """시험지 화면의 '다음에 할 일'. 서버가 계산해 화면과 내보내기가 같은 규칙을 쓴다.
+    확인할 문제가 있으면 그것이 먼저다. 읽는 중이면 기다리고(wait), 읽기 실패만 남았으면 다시 읽는다(read)."""
     if page_count == 0:
         return "upload"
     if picked_count == 0:
@@ -28,17 +30,25 @@ def next_action(page_count: int, picked_count: int, unread_count: int, needs_rev
         return "read"
     if needs_review > 0:
         return "review"
+    if recognizing > 0:
+        return "wait"
+    if failed > 0:
+        return "read"
     return "worksheet"
 
 
-def exam_out(exam, page_count, picked, active) -> dict:
+def exam_out(exam, page_count, picked, active, needs_review=0, confirmed=0, unread=None, recognizing=0,
+             failed=0) -> dict:
     page_count, picked = int(page_count), int(picked)
+    needs_review, confirmed = int(needs_review), int(confirmed)
+    unread = picked if unread is None else int(unread)  # 문제 수를 안 주면 고른 칸을 모두 안 읽은 것으로 본다
     return {"id": exam.id, "title": exam.title, "student": exam.student, "memo": exam.memo,
             "source_label": exam.source_label, "version": exam.version,
             "created_at": iso(exam.created_at), "updated_at": iso(exam.updated_at),
             "page_count": page_count, "picked_count": picked,
-            "needs_review": 0, "confirmed": 0,  # 문제(Problem)는 B2에서 생긴다
-            "next_action": next_action(page_count, picked, picked, 0, 0),
+            "needs_review": needs_review, "confirmed": confirmed,
+            "next_action": next_action(page_count, picked, unread, needs_review, confirmed, int(recognizing),
+                                       int(failed)),
             "poll_after_ms": POLL_MS if int(active) else None}
 
 

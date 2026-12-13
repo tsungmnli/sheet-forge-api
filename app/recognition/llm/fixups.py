@@ -1,6 +1,9 @@
 """읽기 결과 후처리 보강 (LLM 호출 없음). 선생님이 자주 고친 모양을 코드로 먼저 바로잡는다. 순수 함수이고 제자리에서 고친다.
 - split_letter_lists: 변수만 쉼표로 나열한 math 하나(`A, B`)를 낱개 math와 쉼표 text로 나눈다.
 - promote_names: text 안의 도형 이름(삼각형 ABC, 사각형 OABC)과 조사·단위가 붙은 숫자(3의 배수)를 math로 올린다.
+- join_symbol_names: `$\\triangle$`+text `ABC`처럼 기호와 이름이 갈라진 것을 `$\\triangle ABC$` 한 math로 합친다.
+- join_stem_leaf: 줄기와 잎 `1|`+`$0$`을 `$1|0$` 한 math로 합친다.
+- merge_adjacent_math: 글 없이 바로 이어진 math 조각(`$3$$\\text{kg}$`)을 한 math로 합친다.
 - fix_blank_labels: 줄 맨 앞에 홀로 읽힌 □·빈칸을 이웃 줄의 (가)·(나) 표식으로 이어 글 표식으로 바꾼다.
 - fix_punct_math: `,` `.` `;`뿐인 math 조각을 쉼표·마침표 text로 돌린다(선택지 `ㄱ$,$ ㄴ`).
 - merge_paren_relation: `(`·math·`)`로 쪼개 읽힌 `(k<0)`을 괄호까지 한 math로 합친다.
@@ -14,6 +17,7 @@
 import re
 
 from .blocks import is_para, iter_inlines
+from .styles import carry, same_style, styled
 
 _BOX_LATEX = {"\\Box", "\\square", "\\Square", "□"}
 _LABELS = "가나다라마바사아자차카타파하"
@@ -23,8 +27,8 @@ _SHAPES = ("평행사변형", "직사각형", "정사각형", "삼각기둥", "�
            "사다리꼴", "마름모", "부채꼴", "반직선", "선분", "직선", "호", "각")
 # 이름 뒤에 쉼표·와·과로 이어진 이름도 함께("삼각형 ABC, AOC의")
 _SHAPE_NAME = re.compile(r"(?<![가-힣])(" + "|".join(_SHAPES) + r")(\s*)([A-Z]{2,6}(?:(?:\s*[,，]\s*|\s*[와과]\s*)[A-Z]{2,6})*)(?![A-Za-z])")
-# 숫자 바로 뒤에 조사·단위가 붙은 것만 올린다("3점"·"2학년"·"1." 같은 건 건드리지 않는다)
-_NUMBER = re.compile(r"(?<![A-Za-z0-9._\-])(\d[\d,]*(?:\.\d+)?)(?=(?:으로|이다|이상|이하|초과|미만|만원|일\s*때|보다|씩|의|이|가|은|는|을|를|로|와|과|도|만|에|배|개|명|원))")
+# 숫자 바로 뒤에 조사·단위가 붙은 것만 올린다("3점"·"2학년"·"1." 같은 건 건드리지 않는다). "제2사분면"·"9브릭스"·"1회전"·"10건"도 올린다
+_NUMBER = re.compile(r"(?<![A-Za-z0-9._\-])(\d[\d,]*(?:\.\d+)?)(?=(?:으로|이다|이상|이하|초과|미만|만원|일\s*때|보다|씩|의|이|가|은|는|을|를|로|와|과|도|만|에|배|개|명|원|회|건|권|마리|가지|층|브릭스|사분면))")
 _REF_BEFORE = re.compile(r"(그림|표|보기)\s*$")   # "[그림 1]" 같은 이름표의 번호는 글로 둔다
 _LABEL_AT_START = re.compile(r"^\s*\(\s*([가-하])\s*\)")
 _NAMED = re.compile(r"^\s*\(\s*([가-하])\s*\)\s*$")
@@ -82,10 +86,79 @@ def promote_names(inl: list):
         if it.get("t") == "text" and it.get("v"):
             pieces = _promote_text(it["v"])
             if pieces:
+                pieces = carry(it, pieces)
+            if pieces:
                 out += pieces
                 changed = True
                 continue
         out.append(it)
+    return out, changed
+
+
+# 기호 뒤 이름이 text로 남은 것(`\\triangle` + "ABC")을 기호와 한 math로 합친다. 기호별로 이름 길이를 제한해 \\Box(빈칸) 뒤 글자와 헷갈리지 않게 한다
+_SYMBOL_NAME = {"\\triangle": (3, 6), "\\angle": (1, 4), "\\square": (3, 6), "\\Box": (3, 6)}
+_NAME_AT_START = re.compile(r"^\s*([A-Z]+)(?![A-Za-z])")
+_LEAF_HEAD = re.compile(r"(?<![\d.])(\d+)\|$")   # 줄기와 잎 그림의 `1|` 
+_CMD_END = re.compile(r"\\[A-Za-z]+$")
+
+
+def join_symbol_names(inl: list):
+    """(새 목록, 고쳤는가). `$\\triangle$`+`ABC가` → `$\\triangle ABC$`+`가`."""
+    out, changed, i = [], False, 0
+    while i < len(inl):
+        it = inl[i]
+        nxt = inl[i + 1] if i + 1 < len(inl) else None
+        sym = (it.get("latex") or "").strip() if it.get("t") == "math" else ""
+        if sym in _SYMBOL_NAME and nxt and nxt.get("t") == "text" and nxt.get("v"):
+            m = _NAME_AT_START.match(nxt["v"])
+            lo, hi = _SYMBOL_NAME[sym]
+            if m and lo <= len(m.group(1)) <= hi:
+                out.append(_m(f"{sym} {m.group(1)}"))
+                rest = nxt["v"][m.end():]
+                if rest:
+                    out.extend(carry(nxt, [_t(rest)]))
+                changed = True
+                i += 2
+                continue
+        out.append(it)
+        i += 1
+    return out, changed
+
+
+def join_stem_leaf(inl: list):
+    """줄기와 잎 표기가 `1|`(text)와 `0`(math)로 갈라진 것을 `1|0` 한 math로 합친다."""
+    out, changed, i = [], False, 0
+    while i < len(inl):
+        it = inl[i]
+        nxt = inl[i + 1] if i + 1 < len(inl) else None
+        if it.get("t") == "text" and nxt and nxt.get("t") == "math" and re.match(r"\s*\d", nxt.get("latex") or ""):
+            m = _LEAF_HEAD.search(it.get("v") or "")
+            if m:
+                head = it["v"][:m.start()]
+                if head:
+                    out.extend(carry(it, [_t(head)]))
+                out.append(_m(f"{m.group(1)}|{nxt['latex'].lstrip()}"))
+                changed = True
+                i += 2
+                continue
+        out.append(it)
+        i += 1
+    return out, changed
+
+
+def merge_adjacent_math(inl: list):
+    """사이에 글이 없이 바로 이어진 math 조각(`$3$`+`$\\text{kg}$`)을 한 math로 합친다."""
+    out, changed = [], False
+    for it in inl:
+        prev = out[-1] if out else None
+        a = (prev.get("latex") or "").rstrip() if prev and prev.get("t") == "math" else ""
+        b = (it.get("latex") or "").lstrip() if it.get("t") == "math" else ""
+        if a and b:
+            sep = " " if _CMD_END.search(a) and re.match(r"[A-Za-z]", b) else ""   # `\\alpha`+`x`가 `\\alphax`가 되지 않게
+            out[-1] = _m(a + sep + b)
+            changed = True
+        else:
+            out.append(it)
     return out, changed
 
 
@@ -194,8 +267,8 @@ def _join_text(items: list) -> list:
         if it.get("t") == "text":
             if not it.get("v"):
                 continue
-            if out and out[-1].get("t") == "text":
-                out[-1] = _t(out[-1]["v"] + it["v"])
+            if out and out[-1].get("t") == "text" and same_style(out[-1], it):
+                out[-1] = {**out[-1], "v": out[-1]["v"] + it["v"]}
                 continue
         out.append(it)
     return out
@@ -223,7 +296,7 @@ def merge_paren_relation(inl: list):
                     and not re.search(r"[A-Za-z0-9]$", av[:-1])
                     and not (len(av) == 1 and i > 0 and inl[i - 1].get("t") == "math"
                              and re.search(r"[A-Za-z]$", (inl[i - 1].get("latex") or "").strip()))):
-                out += [_t(av[:-1]), _m("(" + lx + ")"), _t(cv[1:])]
+                out += [styled(_t(av[:-1]), a), _m("(" + lx + ")"), styled(_t(cv[1:]), c)]
                 i += 3
                 changed = True
                 continue
@@ -244,7 +317,7 @@ def drop_dup_tail(paras: list) -> int:
         tail = "".join(x.get("v") or "" for x in ci).strip()
         last = pi[-1].get("v") or ""
         if len(tail) >= 6 and last.rstrip().endswith(tail) and len(last.rstrip()) > len(tail):
-            pi[-1] = _t(last.rstrip()[:-len(tail)])
+            pi[-1] = {**pi[-1], "v": last.rstrip()[:-len(tail)]}
             n += 1
     return n
 

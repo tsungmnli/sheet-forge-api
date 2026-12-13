@@ -44,7 +44,7 @@ MESSAGES = {
     "STORAGE_UNAVAILABLE": "사진 저장소에 잠시 닿지 못했어요. 조금 뒤에 다시 시도해 주세요.",
     "TOO_MANY_PROBLEMS": "문제지에 담을 수 있는 문제 수를 넘었어요.",
     "PRESET_BUILTIN": "기본으로 들어 있는 모양은 고치거나 지울 수 없어요.",
-    "TOO_MANY_PAGES": "시험지 한 건에는 사진을 30장까지 올릴 수 있어요.",
+    "TOO_MANY_PAGES": "시험지 한 건에 올릴 수 있는 사진 수를 넘었어요.",
     "REQUEST_INVALID": "요청이 올바르지 않아요. 화면을 새로 불러와 주세요.",
     "INTERNAL_ERROR": GENERIC,
 }
@@ -68,6 +68,7 @@ REPORT_MESSAGES = {
     "CHOICES_NEAR_LIMIT": "선택지가 한 줄에 빠듯해요. 한글에서 줄이 갈라지면 직접 고쳐 주세요.",
     "FIGURE_MISSING": "그림을 불러오지 못해 이 문제를 빼고 만들었어요.",
     "FIGURE_SHRUNK": "그림이 칸보다 커서 칸에 맞춰 줄였어요.",
+    "BOX_PIC_COLS_REDUCED": "상자가 좁아 안의 그림을 한 줄에 하나씩 넣었어요.",
     "FIGURE_TALL": "그림이 한 쪽보다 길 수 있어요. 한글에서 확인해 주세요.",
     "FONT_NOT_VERIFIED": "고른 글꼴이 없는 컴퓨터에서는 다른 글꼴로 보일 수 있어요.",
     "NOT_IMPLEMENTED": "아직 지원하지 않는 부분이 있어 기본 방식으로 처리했어요.",

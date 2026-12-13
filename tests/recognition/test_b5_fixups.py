@@ -95,3 +95,30 @@ def test_missing_x_axis_is_hinted():
     obj = {"stem": [P(T("점 P에서 축, "), M("y"), T("축에 내린"))], "choices": None}
     normalize_read(obj)
     assert any("x가 빠진" in u["reason"] for u in obj["uncertain"])
+
+
+def test_symbol_and_vertex_name_become_one_math():
+    obj = {"stem": [P(M("\\triangle"), T("ABC가 하나로 정해지는 것은?"))], "choices": None}
+    normalize_read(obj)
+    assert flat(obj["stem"][0]["inlines"]) == [("math", "\\triangle ABC"), ("text", "가 하나로 정해지는 것은?")]
+
+
+def test_stem_and_leaf_becomes_one_math():
+    obj = {"stem": [P(T("사용 건수 (1|"), M("0"), T("은 10건)"))], "choices": None}
+    normalize_read(obj)
+    assert flat(obj["stem"][0]["inlines"]) == [("text", "사용 건수 ("), ("math", "1|0"), ("text", "은 "), ("math", "10"), ("text", "건)")]
+
+
+def test_adjacent_math_pieces_are_merged():
+    obj = {"stem": [P(T("계급의 크기는 "), M("3"), M("\\text{kg}"), T("이다."))], "choices": None}
+    normalize_read(obj)
+    assert flat(obj["stem"][0]["inlines"]) == [("text", "계급의 크기는 "), ("math", "3\\text{kg}"), ("text", "이다.")]
+    obj = {"stem": [P(M("\\alpha"), M("x"))], "choices": None}
+    normalize_read(obj)
+    assert flat(obj["stem"][0]["inlines"]) == [("math", "\\alpha x")]   # 명령어 뒤 글자는 공백으로 띄운다
+
+
+def test_numbers_between_korean_words_are_math():
+    obj = {"stem": [P(T("제2사분면과 당도가 9브릭스 이상인 1회전, 10건"))], "choices": None}
+    normalize_read(obj)
+    assert [k for k, _ in flat(obj["stem"][0]["inlines"]) if k == "math"] == ["math"] * 4

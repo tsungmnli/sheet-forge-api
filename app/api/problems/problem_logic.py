@@ -7,9 +7,11 @@ from copy import deepcopy
 
 from ...export.math.blank_box import merge_split_math
 from ...export.math.convert import convert
+from ...export.math.parser import unslash_circled
 from ..core.errors import ApiError
+from .choice_split import is_box_piece, stem_box_inlines
 from .schemas_content import ContentIn
-from .stem_blocks import iter_stem_inlines, normalize_block, stem_groups
+from .stem_blocks import clean_caption, iter_stem_inlines, normalize_block, stem_groups
 
 INLINE_TYPES = ("text", "math", "image", "blank")
 MAX_BLANK = 20                 # 빈칸 이름((가) 등) 최대 길이
@@ -43,6 +45,8 @@ def _bogi_missing(content: dict):
 
 MSG_CHOICES_TABLE = "선택지가 표 모양이에요. 칸을 공백으로 띄워 한 줄씩 읽었으니, 머리글 줄(문제 글 끝)과 칸 순서·간격을 원본과 비교해 보세요."
 MSG_FIGURE_CHOICES = "선택지가 그림이에요. 그림을 고치거나 AI로 다시 그린 뒤에는 원본과 꼭 비교해 보세요. 그래프 모양이 달라지면 정답이 바뀔 수 있어요."
+MSG_FIGURE_BOX = "<보기>가 그림이에요. 그림 카드의 '그림 나누기'에서 <보기> ㄱㄴ을 골라 나눠 주세요."
+MSG_FIGURE_BOX_MISSING = "<보기>가 그림인데 그림을 가져오지 못했어요. 그림을 넣은 뒤 '그림 나누기'로 나눠 주세요."
 MSG_HWP_FIX_TIP = "웹에서 고칠 수 없으면 '한글에서 수정'으로 표시하고 내보낸 뒤 한글에서 고칠 수 있어요."
 
 
@@ -54,19 +58,26 @@ def iter_inlines(content: dict):
     """(경로, inline) 목록. 경로는 stem/0/inlines/3, choices/items/2/0 형식(웹이 그 자리로 이동하는 데 쓴다).
     상자·표 안의 조각은 stem/2/paragraphs/1/inlines/0, stem/3/rows/1/2/0 형식이다(stem_blocks.py)."""
     yield from iter_stem_inlines(content)
+    for fi, fig in enumerate(content.get("figures") or []):
+        for ii, inl in enumerate((fig or {}).get("caption") or []):
+            if isinstance(inl, dict):
+                yield f"figures/{fi}/caption/{ii}", inl
     for ci, item in enumerate((content.get("choices") or {}).get("items") or []):
         for ii, inl in enumerate(item or []):
             yield f"choices/items/{ci}/{ii}", inl
 
 
 def heal_content(content: dict) -> dict:
-    """빈칸 자리에서 쪼개진 수식을 한 수식(\\boxed)으로 합친 사본. 저장값은 건드리지 않고, 사용자가 저장할 때 반영된다."""
+    """빈칸 자리에서 쪼개진 수식을 한 수식(\\boxed)으로 합치고 원문자 앞 역슬래시를 뗀 사본. 저장값은 건드리지 않고, 사용자가 저장할 때 반영된다."""
     c = deepcopy(content)
     for g, _ in stem_groups(c):
         g[:] = merge_split_math(g)
     for item in (c.get("choices") or {}).get("items") or []:
         if isinstance(item, list):
             item[:] = merge_split_math(item)
+    for _, il in iter_inlines(c):
+        if isinstance(il, dict) and il.get("t") == "math" and isinstance(il.get("latex"), str):
+            il["latex"] = unslash_circled(il["latex"])
     return c
 
 
@@ -160,6 +171,9 @@ def merge_figures(submitted: list, stored: list) -> list:
                 new["placement"] = f["placement"]
             if f.get("auto_placed") is False:   # 자동 배치 확인·옮김: 해제만 할 수 있다(켜는 건 서버만)
                 new.pop("auto_placed", None)
+            if any(k in f for k in ("caption", "caption_pos", "caption_align")):
+                # 보낸 값만 덮어쓴 뒤 검사한다(위치만 보내도 캡션이 지워지지 않게). 캡션을 비우면 위치·정렬도 함께 지운다
+                clean_caption({**new, **{k: f[k] for k in ("caption", "caption_pos", "caption_align") if k in f}}, new, _bad)
             if "width_mm" in f:
                 w = f["width_mm"]
                 if isinstance(w, bool) or not isinstance(w, (int, float)) or not 5 <= w <= 400:
@@ -284,6 +298,9 @@ def analyze(content: dict, meta: dict | None = None):
         # 선택지가 그림이면 choices가 비고 그림이 하나로 들어온다. 선택지를 직접 채웠거나 그림을 지웠으면 알리지 않는다
         if (meta or {}).get("unsupported_block") == "figure_choices" and not any((content.get("choices") or {}).get("items") or []):
             hints.append({"path": "", "kind": "figure_choices", "message": MSG_FIGURE_CHOICES})
+    if (meta or {}).get("unsupported_block") == "figure_box" and not any(is_box_piece(il) for il in stem_box_inlines(content)):
+        hints.append({"path": "", "kind": "figure_box",
+                      "message": MSG_FIGURE_BOX if content.get("figures") else MSG_FIGURE_BOX_MISSING})
     if (meta or {}).get("unsupported_block") == "choices_table" and (content.get("choices") or {}).get("items"):
         hints.append({"path": "", "kind": "choices_table", "message": MSG_CHOICES_TABLE})
     return hints, blockers, has

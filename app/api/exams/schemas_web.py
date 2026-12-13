@@ -46,7 +46,7 @@ class ExamOut(BaseModel):
     picked_count: int
     needs_review: int
     confirmed: int
-    next_action: str  # upload | pick | read | review | worksheet
+    next_action: str  # upload | pick | read | review | wait | worksheet
     poll_after_ms: int | None = None
 
 
@@ -152,7 +152,9 @@ class TextInlineIn(_OpenIn):
     t: Literal["text"]
     v: str = ""
     bold: bool | None = None
+    italic: bool | None = None
     underline: bool | None = None
+    strike: bool | None = None
     conf: float | None = None
 
 
@@ -216,6 +218,9 @@ class FigureEditIn(_OpenIn):
     use: Literal["raw", "clean"] | None = None
     placement: Literal["after_stem", "after_choices"] | None = None
     width_mm: float | None = None
+    caption: list[InlineIn] | None = None
+    caption_pos: Literal["top", "bottom"] | None = None
+    caption_align: Literal["left", "center", "right"] | None = None
 
 
 class ContentPutBody(_OpenIn):
@@ -249,6 +254,7 @@ class ChoiceSplitIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     boxes: list[list[float]] = Field(min_length=2, max_length=10)
     width_mm: float | None = Field(None, ge=5, le=400)   # 비우면 내보낼 때 두 칸에 맞는 폭
+    target: Literal["choices", "box", "sub"] = "choices"  # box = <보기>의 ㄱ·ㄴ…, sub = 소문항 (1)(2)…
 
 
 class FigureCleanLevelIn(BaseModel):

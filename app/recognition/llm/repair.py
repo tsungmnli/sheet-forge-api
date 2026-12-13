@@ -9,8 +9,9 @@ import re
 
 from ...sub_questions import split_sub_questions, starts_with_sub_head
 from .blocks import inlines_of, is_para, iter_inlines
-from .fixups import (axis_hint, drop_dup_tail, fix_blank_labels, fix_punct_math, fix_sentence_blanks, merge_paren_relation,
-                     promote_names, split_letter_lists)
+from .styles import carry, same_style
+from .fixups import (axis_hint, drop_dup_tail, fix_blank_labels, fix_punct_math, fix_sentence_blanks, join_stem_leaf,
+                     join_symbol_names, merge_adjacent_math, merge_paren_relation, promote_names, split_letter_lists)
 
 _HANGUL = re.compile(r"([가-힣ㄱ-ㅎㅏ-ㅣ]+(?:[ \t]+[가-힣ㄱ-ㅎㅏ-ㅣ]+)*)")
 _VAR = re.compile(r"(?<![A-Za-z\\])([A-Za-z])(?![A-Za-z])")
@@ -183,7 +184,7 @@ def _merge(items):
     for it in items:
         if it["t"] == "text":
             if not it["v"]: continue
-            if out and out[-1]["t"] == "text":
+            if out and out[-1]["t"] == "text" and same_style(out[-1], it):
                 out[-1]["v"] += it["v"]; continue
         elif it["t"] == "math" and not (it.get("latex") or "").strip():
             continue
@@ -196,7 +197,7 @@ def _fix_inlines(inl):
     initials = _initial_flags(inl)
     for k, it in enumerate(inl):
         if it["t"] == "text" and it.get("v"):
-            new += _split_vars(it["v"])
+            new += carry(it, _split_vars(it["v"]))
         elif it["t"] == "math" and it.get("latex") and initials[k]:
             new.append(_t(_CAP_MATH.match(it["latex"]).group(1)))   # 이름 이니셜은 수식이 아니라 글
         elif it["t"] == "math" and it.get("latex"):
@@ -400,7 +401,9 @@ def normalize_read(obj):
         n += _fix_escapes(inlines_of(cont, key))
         cont[key], ch = _fix_inlines(inlines_of(cont, key))
         n += ch
-        for fix in (fix_punct_math, merge_paren_relation, split_letter_lists, promote_names):   # 선생님이 자주 고친 모양: 변수 나열·도형 이름·숫자
+        # 선생님이 자주 고친 모양: 변수 나열·기호와 이름·줄기와 잎·도형 이름·숫자, 그리고 바로 이어진 수식 합치기(맨 끝)
+        for fix in (fix_punct_math, merge_paren_relation, split_letter_lists, join_symbol_names, join_stem_leaf, promote_names,
+                    merge_adjacent_math):
             cont[key], changed = fix(inlines_of(cont, key))
             n += int(changed)
     n += drop_dup_tail(obj.get("stem") or [])   # 앞 문단 끝에 다음 문단이 통째로 겹쳐 붙은 것

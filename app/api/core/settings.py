@@ -26,7 +26,7 @@ class Settings:
     storage_dir: str = ""                # 개발 전용: 이 폴더에 이미지를 저장(MinIO보다 우선). 운영에서는 비워 둔다
     minio_secure: bool = False           # TLS(https) 사용 여부
     max_photo_bytes: int = 20 * 1024 * 1024
-    max_pages_per_exam: int = 30
+    max_pages_per_exam: int = 0        # 시험지 한 건의 사진 수 상한. 0이면 제한 없음
     # B2: 문제 읽기 (웹 REST API 설계 5.4·9장)
     max_read_batch: int = 50           # 한 번에 읽기 최대 문제 수
     trash_retention_days: int = 30      # 휴지통 보관 일수(설계 5.9, web-design A2-7). 지나면 작업자가 영구 삭제(B4-6)

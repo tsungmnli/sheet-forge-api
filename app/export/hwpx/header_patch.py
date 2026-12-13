@@ -6,6 +6,8 @@ from .errors import TemplateError
 from .layout import LayoutContext
 from .registry import StyleRegistry
 
+from .text_style import BOLD, ITALIC, STRIKE, UNDERLINE
+
 # 글자 종류별 글꼴 칸 전부(hh:fontRef 속성 순서). 일부만 바꾸면 기호·한자 등이 템플릿 글꼴로 남는다.
 # HANGUL·LATIN은 [검증 t17b], 나머지는 [제안: 한글 확인 필요]
 _FONT_LANGS = ("HANGUL", "LATIN", "HANJA", "JAPANESE", "OTHER", "SYMBOL", "USER")
@@ -34,6 +36,21 @@ def _ensure_font(xml: str, lang: str, face: str):
     return xml[:m.start()] + new + xml[m.end():], new_id
 
 
+def _styled_char(base_xml: str, cid: int, mask: int) -> str:
+    """글자 모양을 복사해 서식을 더한다. 모양은 한글에서 만든 sample.hwpx의 charPr 7~10을 따른다."""
+    x, n = re.subn(r'<hh:charPr id="\d+"', f'<hh:charPr id="{cid}"', base_xml, count=1)
+    marks = ("<hh:italic/>" if mask & ITALIC else "") + ("<hh:bold/>" if mask & BOLD else "")
+    x, u = re.subn(r'(?=<hh:underline )', marks, x, count=1)
+    if mask & UNDERLINE:
+        x, u = re.subn(r'(<hh:underline type=")\w+(")', r'\g<1>BOTTOM\2', x, count=1)
+    k = 1
+    if mask & STRIKE:
+        x, k = re.subn(r'(<hh:strikeout shape=")\w+(")', r'\g<1>SOLID\2', x, count=1)
+    if not (n and u and k):
+        raise TemplateError("charPr에서 서식 자리를 찾지 못함")
+    return x
+
+
 def patch_header(header_xml: str, layout: LayoutContext, font_name: str, registry: StyleRegistry) -> str:
     xml = header_xml
     # 1) 글꼴
@@ -53,11 +70,13 @@ def patch_header(header_xml: str, layout: LayoutContext, font_name: str, registr
     xml = xml[:m.start()] + c + xml[m.end():]
     # 2-1) 크기만 다른 글자 모양 추가(제목 표): 고친 charPr 0을 복사해 id·크기만 바꾼다 + itemCnt 갱신
     chars = registry.new_chars
-    if chars:
+    styled = registry.new_styled_chars
+    if chars or styled:
         cm = re.search(r'<hh:charProperties itemCnt="(\d+)">', xml)
         if not cm or "</hh:charProperties>" not in xml:
             raise TemplateError("charProperties를 찾지 못함")
-        parts = []
+        parts = []   # (id, xml). 크기·글꼴 글자 모양과 서식 글자 모양의 id가 섞이므로 마지막에 id 순으로 넣는다
+        by_id = {0: c}
         for cid, h, face in sorted(chars, key=lambda x: x[0]):
             cc = re.sub(r'<hh:charPr id="0" height="\d+"', f'<hh:charPr id="{cid}" height="{h}"', c, count=1)
             if face:   # 본문과 다른 글꼴: 7개 언어 칸 모두에 넣고 글꼴 참조를 바꾼다
@@ -66,10 +85,13 @@ def patch_header(header_xml: str, layout: LayoutContext, font_name: str, registr
                     xml, ids[lang] = _ensure_font(xml, lang, face)
                 refs2 = " ".join(f'{lang.lower()}="{ids[lang]}"' for lang in _FONT_LANGS)
                 cc = re.sub(r'<hh:fontRef [^>]*/>', f'<hh:fontRef {refs2}/>', cc, count=1)
-            parts.append(cc)
-        added = "".join(parts)
+            parts.append((cid, cc))
+            by_id[cid] = cc
+        for cid, base, mask in styled:
+            parts.append((cid, _styled_char(by_id[base], cid, mask)))
+        added = "".join(x for _, x in sorted(parts))
         cm = re.search(r'<hh:charProperties itemCnt="(\d+)">', xml)   # 글꼴을 넣으면 xml이 바뀌므로 다시 찾는다
-        xml = xml.replace(cm.group(0), f'<hh:charProperties itemCnt="{int(cm.group(1)) + len(chars)}">', 1)
+        xml = xml.replace(cm.group(0), f'<hh:charProperties itemCnt="{int(cm.group(1)) + len(parts)}">', 1)
         xml = xml.replace("</hh:charProperties>", added + "</hh:charProperties>", 1)
     # 3) paraPr 추가 + itemCnt 갱신 [검증 4.5]
     new = registry.new_para_xml

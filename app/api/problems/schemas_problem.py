@@ -21,7 +21,9 @@ class TextInlineOut(_OpenOut):
     t: Literal["text"]
     v: str = ""
     bold: bool | None = None
+    italic: bool | None = None
     underline: bool | None = None
+    strike: bool | None = None
     conf: float | None = None
 
 
@@ -110,6 +112,7 @@ class RedrawOut(_OpenOut):
     source_ref: str | None = None                 # AI에 보낸 그림(요청 때 화면에 보이던 편집본). /images/{ref}로 본다. 적용 뒤에도 되돌리기 위해 남는다
     preview_ref: str | None = None                # preview일 때만. /images/{ref}로 본다
     ratio_drift: float | None = None              # 원본과 가로세로 비율 차이(%). 크면 모양이 달라졌을 수 있다
+    line_match: int | None = None                 # 보낸 그림과 선이 겹치는 정도(0~100). 낮으면 도형이 달라졌을 수 있다
     image_count: int | None = None                # 응답에 그림이 여러 장이면 마지막 것을 쓴다
     usage: RedrawUsageOut | None = None
     error: RedrawErrorOut | None = None
@@ -134,6 +137,9 @@ class FigureOut(_OpenOut):
     auto_placed: bool = False                     # 읽을 때 서버가 본문 속 자리를 정한 그림이면 True(사용자가 확인하거나 옮기면 해제)
     width_mm: float | None = None
     bbox: list[float] | None = None
+    caption: list[InlineOut] | None = None        # 그림 캡션(없으면 캡션 없음). 위치·정렬은 없으면 아래·가운데
+    caption_pos: Literal["top", "bottom"] | None = None
+    caption_align: Literal["left", "center", "right"] | None = None
 
 
 class RemovedFigureOut(FigureOut):
@@ -162,7 +168,8 @@ class OcrOut(BaseModel):
 
 class HintOut(BaseModel):
     path: str
-    kind: Literal["low_confidence", "math_warning", "hwp_fix", "figure_choices", "choices_table"]
+    kind: Literal["low_confidence", "math_warning", "hwp_fix", "figure_choices", "figure_box",
+                  "choices_table", "bogi_missing"]
     message: str | None = None
 
 

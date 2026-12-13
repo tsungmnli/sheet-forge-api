@@ -24,6 +24,7 @@ from ..recognition.ports import LlmError
 from ..recognition.usage import record_job_usage
 from ..storage.images import StorageError
 from .deskew import deskew
+from .flat_fill import flatten_fills
 from .problems import _bump, _drop, _find_figure
 
 log = logging.getLogger("sheet_forge.worker")
@@ -98,6 +99,39 @@ def _drift(new: bytes, old: bytes) -> float:
     return round(abs((aw / ah) / (bw / bh) - 1) * 100, 1)
 
 
+LINE_INK_MAX = 128   # 이보다 어두우면 선·글자(연회색 색칠은 비교에서 빠진다)
+LINE_GRID = 512      # 비교할 때 맞추는 크기
+LINE_TOLERANCE = 13  # LINE_GRID에서 이 폭 안의 어긋남은 같은 위치로 본다
+
+
+def _ink_mask(data: bytes) -> np.ndarray | None:
+    """선·글자만 남겨 그려진 범위로 자른 뒤 같은 크기로 맞춘다(여백 차이는 무시)."""
+    with Image.open(io.BytesIO(data)) as im:
+        rgba = im.convert("RGBA")
+    white = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+    ink = np.asarray(Image.alpha_composite(white, rgba).convert("L")) < LINE_INK_MAX
+    ys, xs = np.nonzero(ink)
+    if ys.size == 0:
+        return None
+    crop = ink[ys.min():ys.max() + 1, xs.min():xs.max() + 1].astype(np.uint8) * 255
+    return (cv2.resize(crop, (LINE_GRID, LINE_GRID), interpolation=cv2.INTER_AREA) > 32).astype(np.uint8)
+
+
+def _line_match(new: bytes, old: bytes) -> int | None:
+    """보낸 그림과 결과의 선이 겹치는 정도(0~100). 빠진 선과 새로 생긴 선 중 나쁜 쪽을 쓴다. 참고값이라 실패하면 None."""
+    try:
+        a, b = _ink_mask(old), _ink_mask(new)
+        if a is None or b is None or not a.any() or not b.any():
+            return None
+        k = np.ones((LINE_TOLERANCE, LINE_TOLERANCE), np.uint8)
+        kept = (a & cv2.dilate(b, k)).sum() / a.sum()
+        real = (b & cv2.dilate(a, k)).sum() / b.sum()
+        return int(round(float(min(kept, real)) * 100))
+    except Exception as exc:  # noqa: BLE001 — 이미 과금된 결과라 실패시키지 않는다
+        log.warning("그림 선 비교 실패 err=%s", type(exc).__name__)
+        return None
+
+
 # 배경 정리: 이미지 모델은 입력의 종이 톤(예: 밝기 243)을 따라가 순백이 아닌 배경을 내놓곤 한다. 프롬프트가 아니라 코드로 흰색으로 맞춘다.
 WHITE_MIN_BG = 200    # 이보다 어두운 최빈값은 배경이 아니라 색칠일 수 있어 건드리지 않는다
 WHITE_SKIP_AT = 252   # 배경이 이미 이만큼 밝으면 건드리지 않는다
@@ -107,20 +141,33 @@ WHITE_MARGIN = 3      # 배경 밝기보다 이만큼 어두운 값부터 순백
 
 FLAT_MIN_BG = 225     # 추정한 배경이 이보다 어두운 곳은 색칠일 수 있어 손대지 않는다
 FLAT_MIN_SHARE = 0.01  # 배경이 252 미만으로 어두워진 면적이 이 비율 이상일 때만 편다
+FLAT_LINE_MAX = 150    # 이보다 어두우면 윤곽선으로 본다(바깥 배경과 닫힌 면을 가른다)
+FLAT_PAPER_MIN = 240   # 닫힌 면 안이라도 이 이상 밝으면 색칠이 아니라 배경으로 본다
+
+
+def _outside(lum: np.ndarray) -> np.ndarray:
+    """윤곽선을 넘지 않고 그림 가장자리에서 닿는 곳(바깥 배경)."""
+    ink = cv2.dilate((lum < FLAT_LINE_MAX).astype(np.uint8), np.ones((3, 3), np.uint8))
+    _, labels = cv2.connectedComponents((1 - ink).astype(np.uint8), connectivity=4)
+    edge = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
+    outside = np.isin(labels, edge[edge != 0])
+    grown = cv2.dilate(outside.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    return outside | (grown & (ink > 0))   # 선 바로 바깥의 1px 테두리까지
 
 
 def _flatten_uneven(rgb: np.ndarray) -> tuple[np.ndarray, bool]:
     """서서히 어두워지는 배경(비네팅·그림자)을 순백으로 편다. 큰 창의 최댓값으로 가는 선·글자를 지운 배경 추정치를 만들고,
-    추정 배경이 FLAT_MIN_BG 이상인 곳만 (255 / 추정 배경)배로 키운다. 선은 주변 배경 대비를 유지한다. 바뀌었는지도 돌려준다."""
+    바깥 배경은 추정 배경이 FLAT_MIN_BG 이상, 선으로 닫힌 면 안은 FLAT_PAPER_MIN 이상인 곳만 (255 / 추정 배경)배로 키운다(연회색 색칠 보존). 선은 주변 배경 대비를 유지한다. 바뀌었는지도 돌려준다."""
     h, w = rgb.shape[:2]
     lum = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     k = max(15, min(h, w) // 20) | 1
     bg = cv2.dilate(lum, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)))
     bg = cv2.GaussianBlur(bg.astype(np.float32), (0, 0), k)
-    uneven = (bg >= FLAT_MIN_BG) & (bg < 250)
+    target = (_outside(lum) & (bg >= FLAT_MIN_BG)) | (bg >= FLAT_PAPER_MIN)
+    uneven = target & (bg < 250)
     if uneven.mean() < FLAT_MIN_SHARE:
         return rgb, False
-    scale = np.where(bg >= FLAT_MIN_BG, 255.0 / np.maximum(bg, 1.0), 1.0).astype(np.float32)
+    scale = np.where(target, 255.0 / np.maximum(bg, 1.0), 1.0).astype(np.float32)
     out = np.minimum(255.0, rgb.astype(np.float32) * scale[..., None])
     out[out >= 250] = 255   # 남은 잡티는 순백으로
     return np.rint(out).astype(np.uint8), True
@@ -240,9 +287,11 @@ def handle_figure_redraw(db, store, redrawer, job) -> None:
         return
     ref = new_id("img")
     image, mime = _whiten(result.image, result.mime_type)
+    image, mime = flatten_fills(image, mime)   # 배경을 흰색으로 맞춘 뒤, 그라데이션으로 칠한 회색 면을 단색으로
     store.put(ref, image, mime)
+    match = _line_match(image, sent)
     done = _update(db, fid, rid, lambda rd: {
-        **rd, "state": "preview", "preview_ref": ref, "ratio_drift": drift, "image_count": result.image_count,
+        **rd, "state": "preview", "preview_ref": ref, "ratio_drift": drift, "line_match": match, "image_count": result.image_count,
         "usage": usage, "finished_at": datetime.now(timezone.utc).isoformat()}, expect_source=pinned)
     if not done:   # 만드는 사이 취소됐거나 보낸 그림이 달라졌다: 결과는 버린다(토큰은 이미 기록됨)
         _drop(store, ref)

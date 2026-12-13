@@ -4,8 +4,8 @@ from app.recognition.llm.schemas import READ_SCHEMA
 
 
 def test_prompt_version_and_placeholder():
-    assert PROMPT_VERSION == "read_v38"
-    assert PROMPT_PATH.name == "read_v38.md"
+    assert PROMPT_VERSION == "read_v45"
+    assert PROMPT_PATH.name == "read_v45.md"
     assert PROMPT_PATH.read_text(encoding="utf-8").count("{{VOCAB}}") == 1
     text = load_prompt()
     assert "{{VOCAB}}" not in text and "\r" not in text
@@ -64,3 +64,21 @@ def test_prompt_limits_line_breaks_to_list_marker_paragraphs():
     assert "목록 표식 문단 안에서 수식 조각 앞뒤로 줄이 바뀌면" in text
     assert "그 밖의 모든 문단에는" in text and "으로 내분하는 점의 좌표는" in text
     assert "수식 조각 앞뒤에서 줄이 바뀌면 이웃한 text 조각" not in text   # v24의 넓은 예외 문장
+
+
+def test_prompt_turns_matching_problem_into_one_figure():
+    text = load_prompt()
+    assert "선 잇기 문제" in text and "그림 하나로 figures에 넣고" in text
+    assert text.index("4. 그림(도형·그래프)") < text.index("선 잇기 문제") < text.index("5. 글자가 가려지거나")
+
+
+def test_prompt_difficulty_mark_and_figure_in_box():
+    text = PROMPT_PATH.read_text(encoding="utf-8")
+    assert "난이도 표시" in text
+    assert text.index("4. 그림(도형·그래프)") < text.index("상자 안의 그림과 글") < text.index("5. 글자가 가려지거나")
+
+
+def test_vocab_lists_segment_line_and_ray_marks():
+    from app.recognition.llm.read import vocab_text
+    v = vocab_text()
+    assert "\\overleftrightarrow" in v and "\\overrightarrow" in v   # 직선·반직선을 막대(선분)로 뭉개지 않게 허용 어휘에 둔다

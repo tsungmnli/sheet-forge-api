@@ -18,7 +18,8 @@ from .crop_stale import REREAD_UNITS, is_stale, stale_rows
 from .edit_stats import count_edits
 from ..core.errors import ApiError
 from ..core.clock import kst_today
-from .choice_split import check_boxes, choice_refs, is_box_piece, split_figure, strip_split
+from .choice_split import (check_boxes, choice_refs, is_box_piece, map_inlines, put_box_lines, put_sub_pieces, split_figure,
+                           split_target, stem_piece_inlines, strip_split)
 from .figure_erase import erase_base_ref, prepare_erased
 from ..core.messages import friendly
 from .problem_logic import (MAX_FIGURES, analyze, empty_content, heal_content, normalize_content, preview, preview_tex, search_text)
@@ -78,8 +79,9 @@ def _redraw_running(content) -> bool:
 def _with_choice_urls(content):
     """선택지 안 그림에 보여 주기용 url을 붙여 돌려준다(저장된 값은 바꾸지 않는다).
     상자 조각(fig·box)은 그 그림의 지금 화면 그림 주소(url)와 상자 비율(rect)을 붙이고, 웹이 rect만큼 잘라 보여 준다."""
-    items = ((content or {}).get("choices") or {}).get("items")
-    if not items or not (choice_refs(content) or any(is_box_piece(il) for it in items for il in it or [])):
+    items = ((content or {}).get("choices") or {}).get("items") or []
+    if not (choice_refs(content) or any(is_box_piece(il) for il in
+                                        [*(x for it in items for x in it or []), *stem_piece_inlines(content)])):
         return content
     figs = {f.get("id"): f for f in content.get("figures") or []}
 
@@ -95,8 +97,7 @@ def _with_choice_urls(content):
             return dict(il, url=image_url(erase_base_ref(fig)), rect=rect)
         return dict(il, url=image_url(il.get("ref"))) if il.get("ref") else il
 
-    new = [[with_url(il) for il in item or []] for item in items]
-    return {**content, "choices": {**content["choices"], "items": new}}
+    return map_inlines(content, with_url)
 
 
 def _export_marks(content: dict) -> list:
@@ -415,7 +416,7 @@ def add_figure(session, owner: str, pid: str, bbox, placement: str, width_mm: fl
     return problem_view(session, p)
 
 
-def split_choices(session, store, owner: str, pid: str, fid: str, boxes, width_mm) -> dict:
+def split_choices(session, store, owner: str, pid: str, fid: str, boxes, width_mm, target: str = "choices") -> dict:
     """그림(fid)에 상자(비율 좌표, ①부터 순서)를 저장하고 선택지 ①~를 그 상자 조각으로 채운다(AI 호출·파일 생성 없음).
     선택지 내용은 통째로 바뀌고, 그림에는 choice_split={boxes, width_mm}가 붙어 내보내기에서 빠진다.
     내보낼 때 그 시점의 그림에서 잘라 넣으므로 그림을 고치면 선택지가 따라간다. 다시 나누면 상자만 바뀐다."""
@@ -431,12 +432,27 @@ def split_choices(session, store, owner: str, pid: str, fid: str, boxes, width_m
     if obj is None:
         raise ApiError(404, "NOT_FOUND")
     check_boxes(obj[0], boxes)
-    old = choice_refs(p.content)   # 옛 방식(잘린 파일)으로 나눈 적이 있으면 그 파일은 지운다
-    items = [[{"t": "image", "fig": fid, "box": i, **({"width_mm": width_mm} if width_mm else {})}] for i in range(len(boxes))]
-    split = {"boxes": boxes, **({"width_mm": width_mm} if width_mm else {})}
-    figures = [dict(f, choice_split=split) if f.get("id") == fid else {k: v for k, v in f.items() if k != "choice_split"}
-               for f in p.content["figures"]]
-    p.content = {**p.content, "choices": {**(p.content.get("choices") or {}), "items": items}, "figures": figures}
+    old = choice_refs(p.content) if target == "choices" else []   # 옛 방식(잘린 파일)으로 나눈 적이 있으면 그 파일은 지운다
+    content = p.content
+    for f in p.content["figures"]:
+        cs = f.get("choice_split")
+        if not cs:
+            continue
+        same = split_target(f) == target
+        if (f.get("id") == fid) != same:   # 같은 자리를 쓰던 다른 그림, 또는 이 그림이 쓰던 다른 자리를 비운다
+            content = strip_split(content, f.get("id"))
+    split = {"boxes": boxes, "target": target, **({"width_mm": width_mm} if width_mm else {})}
+    figures = [dict(f, choice_split=split) if f.get("id") == fid else f for f in content["figures"]]
+    content = {**content, "figures": figures}
+    if target == "box":
+        content["stem"] = put_box_lines(content.get("stem") or [], fid, len(boxes), width_mm)
+    elif target == "sub":
+        content["stem"] = put_sub_pieces(content.get("stem") or [], fid, len(boxes), width_mm)
+    else:
+        items = [[{"t": "image", "fig": fid, "box": i, **({"width_mm": width_mm} if width_mm else {})}]
+                 for i in range(len(boxes))]
+        content["choices"] = {**(content.get("choices") or {}), "items": items}
+    p.content = content
     p.search_text = search_text(p.content)
     _bump(p)
     session.commit()
@@ -444,14 +460,18 @@ def split_choices(session, store, owner: str, pid: str, fid: str, boxes, width_m
     return problem_view(session, p)
 
 
-def clear_choice_split(session, store, owner: str, pid: str) -> dict:
-    """나누기를 푼다: 선택지의 그림 조각을 비우고 원래 그림이 다시 내보내기에 나가게 한다."""
+def clear_choice_split(session, store, owner: str, pid: str, fid: str | None = None) -> dict:
+    """나누기를 푼다: 선택지·<보기> 상자의 그림 조각을 비우고 원래 그림이 다시 내보내기에 나가게 한다.
+    fid가 없으면 모두 푼다."""
     p = _load(session, owner, pid, lock=True)
     _require_editable(p)
-    old = choice_refs(p.content)
-    if not old and not any(f.get("choice_split") for f in p.content.get("figures") or []):
+    if fid is not None:
+        _figure(p, fid)
+    old = choice_refs(p.content) if fid is None or split_target(_figure(p, fid)) == "choices" else []
+    if not old and not any(f.get("choice_split") for f in p.content.get("figures") or []
+                           if fid is None or f.get("id") == fid):
         return problem_view(session, p)
-    p.content = strip_split(p.content)
+    p.content = strip_split(p.content, fid)
     p.search_text = search_text(p.content)
     _bump(p)
     session.commit()

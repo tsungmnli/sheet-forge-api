@@ -2,7 +2,9 @@
 import re
 from dataclasses import dataclass, field, replace
 
+from .text_style import strip_marks, style_mask, wrap
 from ..math.blank_box import merge_split_math
+from ..math.parser import circled_text
 from ..math.convert import convert
 from ..math.split import split_hangul
 from .images import load_image
@@ -73,6 +75,7 @@ class BoxPart:
     tab_w: int = 0      # 탭 정지를 나누는 줄 폭(상자 안 글 폭)
     line_lists: list = field(default_factory=list)  # 줄마다 (목록 종류, 목록 이름). 목록 줄이 아니면 ("", ""). 비어 있으면 목록 없음
     line_prs: list = field(default_factory=list)    # 줄마다 문단 모양 id(내보낼 때 정함). 비어 있으면 모두 body_pr
+    line_marks: list = field(default_factory=list)  # 줄마다 ParagraphSpec.box_mark. 비어 있으면 모두 글줄
 
 
 @dataclass
@@ -116,6 +119,8 @@ class TablePart:
     font_h: int = 0   # 칸 글자 크기(HWPUNIT). 0이면 본문 크기. 칸이 좁으면 줄인다 [anticipate.hwpx]
     eq_unit: int = 0   # 칸 안 수식 baseUnit. 0이면 본문 수식 크기
     char_pr: int = 0   # 칸 글자 모양 id(exporter가 font_h로 정한다). 0이면 본문
+    cell_lists: list = field(default_factory=list)  # 칸마다 (목록 종류, 목록 이름). 상자 안 2열 표의 ㄱㄴㄷ 번호용
+    cell_prs: list = field(default_factory=list)    # 칸마다 문단 모양 id(exporter가 cell_lists로 정한다)
 
     @property
     def width(self) -> int:
@@ -152,11 +157,16 @@ class ParagraphSpec:
     role: str = "body"  # number | body | sub(소문항) | choice | blank
     problem_id: str | None = None
     tab_cols: int = 0   # 선택지 행의 열 수(탭 정지 계산용). 0이면 해당 없음
+    tab_w: int = 0      # 소문항 그림 줄: 탭 정지를 나누는 줄 폭. 0이면 해당 없음
+    pic_line: bool = False  # 소문항 그림 줄(줄 간격 100%)
     gap_em: float = 0.0  # 문단 위 간격(글자 크기 배수). 소문항 안의 표·상자·이어지는 문단에 쓴다
     list_kind: str = ""   # 목록 번호 종류(list_marker). 확정된 목록 문단만 값이 있다: 번호는 한글 문단 번호가 붙인다
     list_value: int = 0   # 후보일 때 원래 표식의 번호(1, 2, 3…) — resolve_lists가 순서를 확인한다
     list_group: str = ""  # 같은 목록(처음부터 다시 세는 단위)의 이름. 문항 id:순번
     list_parts: list | None = None  # 후보일 때 표식을 뺀 조각(확정되면 parts가 된다)
+    fixed_h: int = 0      # 상자 안 그림 줄의 높이(HWPUNIT). 0이면 글줄
+    align: str = ""       # 정렬(LEFT|CENTER|RIGHT). 캡션 문단에 쓴다. 빈 문자열이면 역할의 기본
+    box_mark: str = ""    # 상자 안 줄 종류: "pic"(그림 줄, 줄간격 100%) | "gap"(둘째 행부터의 기호 줄, 위 간격) | ""
 
     @property
     def text(self) -> str:
@@ -165,8 +175,37 @@ class ParagraphSpec:
 
 
 def clean_text(s: str) -> str:
-    s = _BAD_XML.sub("", s)
+    s = strip_marks(_BAD_XML.sub("", s))   # 서식 표시 글자는 입력에서 받지 않는다
     return s.replace("\t", " ").replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+
+
+_CAP_ALIGN = {"left": "LEFT", "center": "CENTER", "right": "RIGHT"}
+
+
+def _caption_spec(holder: dict, pid, report: ExportReport, max_em: float, path: str, default_pos: str, default_align: str):
+    """그림·상자의 캡션 문단과 위치(top|bottom). 캡션이 없거나 비면 (None, "")."""
+    cap = holder.get("caption")
+    if not isinstance(cap, list) or not cap:
+        return None, ""
+    parts = _paragraph_parts([il for il in cap if isinstance(il, dict)], pid, report, max_em, path)
+    if not parts:
+        return None, ""
+    pos = holder.get("caption_pos") if holder.get("caption_pos") in ("top", "bottom") else default_pos
+    align = _CAP_ALIGN.get(holder.get("caption_align"), _CAP_ALIGN[default_align])
+    return ParagraphSpec(parts, role="caption", problem_id=pid, align=align), pos
+
+
+def _put_with_caption(specs: list, spec: ParagraphSpec, cap, pos: str) -> None:
+    """개체 문단(그림·상자) spec을 캡션과 함께 specs에 넣는다. 캡션은 개체와 같은 쪽에 남게 이어 붙인다."""
+    if cap is None:
+        specs.append(spec)
+    elif pos == "top":
+        cap.keep_with_next = True
+        cap.gap_em, spec.gap_em = spec.gap_em, 0   # 위 간격은 맨 위 문단이 갖는다
+        specs.extend([cap, spec])
+    else:
+        spec.keep_with_next = True
+        specs.extend([spec, cap])
 
 
 def _max_eq_em(layout) -> float:
@@ -278,9 +317,10 @@ def _paragraph_parts(inlines: list, pid, report: ExportReport, max_em: float, pa
         t = il.get("t")
         where = f"{path}.inline[{i}]"
         if t == "text":
-            if any(il.get(k) for k in ("bold", "underline", "fmt", "format")):
-                report.add("TEXT_FORMAT_IGNORED", "info", "굵게·밑줄 서식을 무시함", pid, where)
+            if any(il.get(k) for k in ("fmt", "format")):
+                report.add("TEXT_FORMAT_IGNORED", "info", "지원하지 않는 글자 서식을 무시함", pid, where)
             raw = str(il.get("v", ""))
+            style = style_mask(il)
             if keep_breaks and ("\n" in raw or "\r" in raw):
                 segs = re.split(r"\r\n|\r|\n", raw)
                 for k, seg in enumerate(segs):
@@ -288,9 +328,11 @@ def _paragraph_parts(inlines: list, pid, report: ExportReport, max_em: float, pa
                         out.append(LINE_BREAK)
                     # 줄바꿈 둘레의 공백은 지운다(줄 끝·줄 머리 공백)
                     seg = seg.rstrip() if k == 0 else seg.lstrip() if k == len(segs) - 1 else seg.strip()
-                    add(clean_text(seg))
+                    add(wrap(clean_text(seg), style))
             else:
-                add(clean_text(raw))
+                add(wrap(clean_text(raw), style))
+        elif t == "math" and not il.get("hwp_fix") and circled_text(str(il.get("latex", ""))) is not None:
+            add(circled_text(str(il.get("latex", ""))))   # ①∼⑤처럼 원문자뿐인 수식은 글로 낸다
         elif t == "math":
             # 최상위 한글은 수식에서 떼어 글자로 낸다(수식 안 한글은 작게 그려진다). 한글에서 고칠 표시(hwp_fix)는 그대로 둔다.
             pieces = [("math", "")] if il.get("hwp_fix") else split_hangul(str(il.get("latex", "")))
@@ -324,7 +366,7 @@ def marker(i: int) -> str:
 
 
 def _text_em(s: str) -> float:
-    return sum(CH_SPACE if c == " " else CH_ASCII if c.isascii() else CH_HANGUL for c in s)
+    return sum(CH_SPACE if c == " " else CH_ASCII if c.isascii() else CH_HANGUL for c in strip_marks(s))
 
 
 def item_width(parts: list, font_hwp: int, eq_hwp: int | None = None) -> float:
@@ -568,27 +610,69 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
         if pic is None:
             missing = True
         elif fig.get("id") in marked:
-            inline_pics[fig["id"]] = pic
+            inline_pics[fig["id"]] = (pic, fig, k)
         else:
-            figs[place].append(pic)
+            figs[place].append((pic, fig, k))
     if missing:
         return None
     specs = [ParagraphSpec([number_text], role="number", problem_id=pid)]
+
+    def put_figure(entry) -> None:
+        pic, fig, k = entry
+        cap, pos = _caption_spec(fig, pid, report, max_em, f"figures[{k}].caption", "bottom", "center")
+        _put_with_caption(specs, ParagraphSpec([pic], role="figure", problem_id=pid), cap, pos)
+
     in_sub = False     # 소문항 머리가 나온 뒤인가(다음 소문항 머리 전까지 한 소문항)
     after_obj = False  # 바로 앞이 표·상자인가
+    cells: list = []   # 글 없이 번호만 있는 소문항 그림 [(블록 번호, 번호 조각, 그림 inline 목록)] — 모아서 두 칸으로 낸다
+
+    def sub_gap():
+        if len(specs) > 1:
+            for _ in range(sub_blank_lines):
+                gap = blank_paragraph()
+                gap.problem_id = pid
+                specs.append(gap)
+
+    def flush_cells() -> bool:
+        """(1) (2) 번호 줄 + 그림 줄(교과서처럼 나란히). 그림을 못 찾으면 False."""
+        if not cells:
+            return True
+        col_w = layout.col_w if layout else bg.DEFAULT_COL_W
+        cols = 2 if len(cells) > 1 and col_w / 2 >= BOX_MIN_CELL_W else 1
+        for r in range(0, len(cells), cols):
+            labels, pics = [], []
+            for c, (bi, label, imgs) in enumerate(cells[r:r + cols]):
+                one = [_box_picture(il, bi, pid, report, images, col_w / cols / len(imgs) - BOX_PIC_PAD) for il in imgs]
+                if any(p is None for p in one):
+                    return False
+                labels += ([TAB] if c else []) + _paragraph_parts(label, pid, report, max_em, f"stem[{bi}]")
+                pics += ([TAB] if c else []) + one
+            sub_gap()
+            specs.append(ParagraphSpec(labels, role="sub", problem_id=pid, tab_cols=cols, tab_w=int(col_w)))
+            specs.append(ParagraphSpec(pics, role="figure", problem_id=pid, tab_cols=cols, tab_w=int(col_w),
+                                       pic_line=True))
+        cells.clear()
+        return True
+
     for bi, block in enumerate(content.get("stem") or []):
+        if block.get("type") in ("box", "table") or (block.get("type") == "figure" and block.get("fig") in inline_pics):
+            if not flush_cells():
+                return None
         if block.get("type") == "figure":
-            pic = inline_pics.pop(block.get("fig"), None)   # 두 번째 자리표시와 없는 그림은 건너뛴다
-            if pic is not None:
-                specs.append(ParagraphSpec([pic], role="figure", problem_id=pid))
+            entry = inline_pics.pop(block.get("fig"), None)   # 두 번째 자리표시와 없는 그림은 건너뛴다
+            if entry is not None:
+                put_figure(entry)
                 after_obj = False
             continue
         if block.get("type") == "box":
-            spec = _box_spec(block, bi, pid, report, layout)
+            spec = _box_spec(block, bi, pid, report, layout, images)
+            if spec is False:   # 상자 안 그림을 못 찾음(FIGURE_MISSING 보고됨)
+                return None
             if spec is not None:
                 if in_sub:
                     spec.gap_em = INNER_GAP_EM
-                specs.append(spec)
+                cap, pos = _caption_spec(block, pid, report, max_em, f"stem[{bi}].caption", "top", "left")
+                _put_with_caption(specs, spec, cap, pos)
                 after_obj = True
             continue
         if block.get("type") == "table":
@@ -603,7 +687,22 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
             report.add("NOT_IMPLEMENTED", "warn", f"블록 종류 '{block.get('type')}'는 아직 지원하지 않아 제외함", pid, "stem")
             continue
         is_sub_block = block.get("type") == "sub"   # 소문항 블록: 문단 위에 간격. 옛 문단은 머리(1-1. (2))를 보고 판정한다
-        pieces = split_sub_questions(block.get("inlines"))
+        block_inl = block.get("inlines") or []
+        imgs = [il for il in block_inl if isinstance(il, dict) and il.get("t") == "image" and il.get("split_piece")]
+        if imgs:   # 나눈 그림 조각이 붙은 문단·소문항(그 밖의 문단 속 그림은 지원하지 않음으로 보고된다)
+            block_inl = [il for il in block_inl if il not in imgs]
+            label_only = is_sub_block and all(il.get("t") == "text" for il in block_inl) \
+                and len("".join(str(il.get("v", "")) for il in block_inl).strip()) <= 6
+            if label_only:
+                sp = block.get("points")
+                if sub_points and isinstance(sp, (int, float)) and not isinstance(sp, bool) and sp > 0:
+                    block_inl = [*block_inl, {"t": "text", "v": f" [{sp:g}점]"}]
+                cells.append((bi, block_inl, imgs))
+                in_sub, after_obj = True, False
+                continue
+        if not flush_cells():
+            return None
+        pieces = split_sub_questions(block_inl)
         for si, inl in enumerate(pieces):
             cand = None if is_sub_block else detect_list_item(inl)   # 목록 표식 후보(확정은 resolve_lists)
             parts = _paragraph_parts(cand.inlines if cand else inl, pid, report, max_em,
@@ -631,8 +730,18 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
                 spec.gap_em = INNER_GAP_EM   # 소문항 안에서 표·상자 뒤에 이어지는 글
             after_obj = False
             specs.append(spec)
+        if imgs:   # 글이 있는 소문항: 그림은 글 아래에 하나씩
+            col_w = layout.col_w if layout else bg.DEFAULT_COL_W
+            for il in imgs:
+                pic = _box_picture(il, bi, pid, report, images, col_w - BOX_PIC_PAD)
+                if pic is None:
+                    return None
+                specs.append(ParagraphSpec([pic], role="figure", problem_id=pid))
+    if not flush_cells():
+        return None
     resolve_lists(specs, pid)   # 이어진 (i) (ii)… 1. 2.… 가. 나.…를 한글 문단 번호로(후보 한 개짜리·순서가 어긋난 것은 글자 그대로)
-    specs.extend(ParagraphSpec([p], role="figure", problem_id=pid) for p in figs["after_stem"])
+    for entry in figs["after_stem"]:
+        put_figure(entry)
     items = [it for it in (content.get("choices") or {}).get("items") or [] if it]
     if items:
         header = (content.get("choices") or {}).get("header") or []
@@ -643,7 +752,8 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
         if hp and not in_table:   # 열 머리글((가) (나) (다)): 표로 못 낼 때는 번호 없이 선택지 맨 위에 한 줄로
             specs.append(ParagraphSpec(hp, role="choice", problem_id=pid))
         specs.extend(rows)
-    specs.extend(ParagraphSpec([p], role="figure", problem_id=pid) for p in figs["after_choices"])
+    for entry in figs["after_choices"]:
+        put_figure(entry)
     for s in specs[:-1]:
         s.keep_with_next, s.keep_lines = True, True
     specs[-1].keep_with_next, specs[-1].keep_lines = False, True
@@ -693,14 +803,15 @@ def _gap_to_tabs(parts: list, gap=_GAP_RE) -> list:
     return out
 
 
-def _col_ems(parts: list, ratio: float) -> list:
+def _col_ems(parts: list, ratio: float, font: int = 1000) -> list:
     """탭으로 나뉜 줄의 칸별 글 폭(em)."""
     cols = [0.0]
     for p in parts:
         if p is TAB:
             cols.append(0.0)
         else:
-            cols[-1] += bg.text_em(p) if isinstance(p, str) else 0.0 if p is LINE_BREAK else p.width_em * ratio
+            cols[-1] += (bg.text_em(p) if isinstance(p, str) else 0.0 if p is LINE_BREAK
+                         else p.width / font if isinstance(p, Picture) else p.width_em * ratio)
     return cols
 
 
@@ -722,7 +833,7 @@ def _group_list_lines(specs: list, group_prefix: str) -> list:
     last_end = cands[-1] + 1
     while last_end < len(specs) and last_end - cands[-1] <= n_last:
         first = specs[last_end].parts[0] if specs[last_end].parts else ""
-        if specs[last_end].list_kind or (isinstance(first, str) and _MARKER_LIKE.match(first)):
+        if specs[last_end].list_kind or (isinstance(first, str) and _MARKER_LIKE.match(strip_marks(first))):
             break
         last_end += 1
     ends[-1] = last_end
@@ -749,7 +860,53 @@ def _group_list_lines(specs: list, group_prefix: str) -> list:
     return res
 
 
-def _box_spec(block: dict, bi: int, pid, report: ExportReport, layout):
+BOX_PIC_PAD = 300       # 상자 안 그림 칸 사이 여유(HWPUNIT)
+BOX_MIN_CELL_W = 8000   # 그림 한 칸의 최소 폭(약 28mm). 이보다 좁아지면 열 수를 줄인다(3단 → 1열)
+BOX_ROW_GAP_EM = 0.6    # 그림 행 사이 간격(글자 크기 배수)
+
+
+def _box_picture(il: dict, bi: int, pid, report: ExportReport, images, max_w: float):
+    """상자 안 그림 inline({"t":"image","ref":...,"width_mm":...}) → Picture. 못 찾으면 None. 칸 폭을 넘으면 비율 유지로 줄인다."""
+    where = f"stem[{bi}].box.image"
+    img, why = load_image(images, il.get("ref"))
+    if img is None:
+        report.add("FIGURE_MISSING", "error", f"{why} — 문항을 제외함", pid, where)
+        return None
+    req = _width_hwp(il.get("width_mm")) or img.width_px * PX_HWP
+    if req > max_w:
+        report.add("FIGURE_SHRUNK", "info", f"상자 안 그림 폭 {int(req)}을 칸 폭 {int(max_w)}에 맞춰 줄임", pid, where)
+    w = max(1, int(min(req, max_w)))
+    h = max(1, round(w * img.height_px / img.width_px))
+    return Picture(img.png, w, h, 0, img.width_px * PX_HWP, img.height_px * PX_HWP)
+
+
+BOX_TALL_ROW_RATIO = 2.6   # 분수·연립식이 든 줄의 높이 / 글자 크기(샘플 분수 2580 / 1000)
+
+
+def _box_grid_cols(specs: list, text_w: float, font: int, pct: int, ratio: float, n: int = 2):
+    """사진에서 n열(2열: ㄱ ㄴ / ㄷ ㄹ, 3열: ㄱ ㄴ ㄷ / ㄹ ㅁ ㅂ)인 상자 → 테두리 없는 n열 표. 한 줄의 칸들이 높이를 함께 써서 분수가 섞여도 어긋나지 않고,
+    한글 문단 번호는 칸 순서(왼→오, 위→아래)로 이어진다. 그림·탭이 있거나 한 칸이 1/n 폭을 넘으면 None(1열 유지)."""
+    if len(specs) < 2 or any(sp.fixed_h or any(p is TAB or isinstance(p, Picture) for p in sp.parts) for sp in specs):
+        return None
+    cell_em = text_w / n / font
+    if any(sum(_col_ems(sp.parts, ratio, font)) + (2 if sp.list_kind else 0) > cell_em for sp in specs):
+        return None
+    rows, lists, row_h, plan = [], [], [], []
+    for r in range(0, len(specs), n):
+        group = specs[r:r + n]
+        pad = n - len(group)
+        scripts = [p.script for sp in group for p in sp.parts if isinstance(p, Equation)]
+        tall = any(" over " in s or "cases" in s for s in scripts)
+        h = round(font * (BOX_TALL_ROW_RATIO if tall else pct / 100))
+        rows.append([sp.parts for sp in group] + [[]] * pad)
+        lists.append([(sp.list_kind, sp.list_group) for sp in group] + [("", "")] * pad)
+        row_h.append(h)
+        plan.append((1, bool(scripts), h))
+    cell = int(text_w) // n
+    return TablePart(rows=rows, col_w=[cell] * n, row_h=row_h, flat=True, cell_lists=lists), plan
+
+
+def _box_spec(block: dict, bi: int, pid, report: ExportReport, layout, images=None):
     """box 블록({"type":"box","title":"<보기>" | "","paragraphs":[{"inlines":[...]} | [...], ...]}) → 상자 문단.
     title이 비어 있거나 없으면 제목 없는 상자(글상자 하나)로, 있으면 <보기> 상자(묶음 개체)로 만든다.
     상자 폭은 들어갈 단의 폭을 따르고(1·2·3단), 제목은 윗선 위 가로·세로 가운데에 놓는다.
@@ -762,10 +919,50 @@ def _box_spec(block: dict, bi: int, pid, report: ExportReport, layout):
     max_em = EQ_WRAP_RATIO * text_w / layout.eq_font_hwp if layout else float("inf")
     ratio = _eq_ratio(layout)
     line_specs = []   # 줄마다 ParagraphSpec(목록 후보를 같은 규칙으로 확정하려고 본문과 같은 모양을 쓴다)
+    run: list = []    # 이어진 그림 칸 [(문단 번호, 기호 inline, 그림 inline)] — 한 번에 행으로 배치한다
+    missing = []
+
+    def flush_cells():
+        """그림 칸 묶음 → 행마다 [기호 줄(탭으로 칸 구분)] + [그림 줄]. 기호가 그림 윗줄에 와야 `ㄱ.`이 그림 왼쪽 아래로 붙지 않는다."""
+        if not run:
+            return
+        want = block.get("cols") if block.get("cols") in (1, 2, 3) else 2
+        cols = max(1, min(want, len(run)))
+        while cols > 1 and text_w / cols < BOX_MIN_CELL_W:
+            cols -= 1
+        if cols < min(want, len(run)):
+            report.add("BOX_PIC_COLS_REDUCED", "info", f"상자 폭이 좁아 그림을 {cols}열로 배치함", pid, path)
+        cell_w = text_w / cols
+        for r in range(0, len(run), cols):
+            labels, pics = [], []
+            for k, lab_inl, img_ils in run[r:r + cols]:
+                labels.append(_paragraph_parts(lab_inl, pid, report, max_em, f"{path}.paragraphs[{k}]") if lab_inl else [])
+                one = [_box_picture(il, bi, pid, report, images, cell_w / len(img_ils) - BOX_PIC_PAD) for il in img_ils]
+                if any(p is None for p in one):
+                    missing.append(1)
+                    return
+                pics.append(one)
+            if any(labels):
+                parts = []
+                for c, lab in enumerate(labels):
+                    parts += ([TAB] if c else []) + lab
+                line_specs.append(ParagraphSpec(parts, role="body", problem_id=pid, box_mark="gap" if r else ""))
+            parts = []
+            for c, one in enumerate(pics):
+                parts += ([TAB] if c else []) + one
+            h = max(p.height for one in pics for p in one) + font // 5
+            line_specs.append(ParagraphSpec(parts, role="body", problem_id=pid, fixed_h=h, box_mark="pic"))
+        run.clear()
+
     for k, para in enumerate(block.get("paragraphs") or []):
         inl = para.get("inlines") if isinstance(para, dict) else para
+        imgs = [i for i in inl or [] if isinstance(i, dict) and i.get("t") == "image"]
+        if imgs:
+            run.append((k, [i for i in inl if i not in imgs], imgs))
+            continue
+        flush_cells()
         for chunk in _split_inline_lines(inl) or [inl]:   # 사진에서 줄이 바뀐 자리는 상자 안에서도 줄을 바꾼다
-            cand = detect_list_item(chunk)   # 줄 맨 앞의 (i) 1. 가. 같은 표식(확정은 resolve_lists)
+            cand = detect_list_item(chunk, box=True)   # 줄 맨 앞의 (i) 1. 가. 같은 표식(확정은 resolve_lists)
             parts = _gap_to_tabs(_paragraph_parts(cand.inlines if cand else chunk, pid, report, max_em,
                                                   f"{path}.paragraphs[{k}]"))
             spec = ParagraphSpec(parts, role="body", problem_id=pid)
@@ -774,13 +971,23 @@ def _box_spec(block: dict, bi: int, pid, report: ExportReport, layout):
                 spec.parts = [cand.prefix + parts[0], *parts[1:]] if parts and isinstance(parts[0], str) else [cand.prefix, *parts]
                 spec.list_kind, spec.list_value = cand.kind, cand.value
             line_specs.append(spec)
+    flush_cells()
+    if missing:
+        return False
     raw_lines, plan = [], []
+    row_gap = round(font * BOX_ROW_GAP_EM)
     for spec in line_specs:   # 상자 높이는 원래 줄 기준으로 어림한다(번호·줄 묶음과 무관)
         parts = spec.parts
-        em = sum(_col_ems(parts, ratio)) + sum(1 for p in parts if p is TAB)   # 탭 하나는 1em으로 어림
-        n_eq = sum(1 for p in parts if isinstance(p, Equation))
         raw_lines.append(parts)
-        plan.append((bg.line_rows(em, n_eq, text_w, font), n_eq > 0))
+        if spec.fixed_h:   # 그림 줄: 가장 큰 그림 높이
+            plan.append((1, False, spec.fixed_h))
+            continue
+        em = sum(_col_ems(parts, ratio, font)) + sum(1 for p in parts if p is TAB)   # 탭 하나는 1em으로 어림
+        n_eq = sum(1 for p in parts if isinstance(p, Equation))
+        if spec.box_mark == "gap":   # 둘째 행부터 기호 줄 위 간격
+            plan.append((1, n_eq > 0, (round(font * bg.EQ_LINE_RATIO) if n_eq else font) + row_gap))
+        else:
+            plan.append((bg.line_rows(em, n_eq, text_w, font), n_eq > 0))
     out_specs = _group_list_lines(line_specs, f"{pid}.box{bi}")   # 이어진 (i) (ii)…를 한글 문단 번호로(상자마다 처음부터 센다)
     lines = [sp.parts for sp in out_specs]
     if not lines:
@@ -789,16 +996,25 @@ def _box_spec(block: dict, bi: int, pid, report: ExportReport, layout):
     tab_cols = 1 + max(sum(1 for p in ln if p is TAB) for ln in raw_lines)
     if tab_cols > 1:   # 칸이 반 폭을 넘으면 탭이 다음 정지로 밀려 어긋난다
         limit = 0.95 * text_w / tab_cols / font
-        if any(em > limit for ln in raw_lines for em in _col_ems(ln, ratio) if len(_col_ems(ln, ratio)) > 1):
+        if any(em > limit for ln in raw_lines if not any(isinstance(p, Picture) for p in ln)
+               for em in _col_ems(ln, ratio, font) if len(_col_ems(ln, ratio, font)) > 1):
             report.add("BOX_TAB_NEAR_LIMIT", "warn",
                        f"상자 안 한 칸의 글이 {tab_cols}열 폭에 가까워 칸이 밀릴 수 있음 — 한글에서 어긋나면 직접 고치세요", pid, path)
     title = clean_text(str(block.get("title") or "")).strip()   # 없으면 제목 없는 상자 (<보기>를 대신 붙이지 않는다)
+    grid_cols = block.get("cols") if block.get("cols") in (2, 3) else 0   # 글 상자의 열 수(그림 상자는 flush_cells가 따로 정한다)
+    two = _box_grid_cols(out_specs, text_w, font, pct, ratio, grid_cols) if grid_cols else None
+    if two:
+        table, plan = two
+        lines = [[table]]
+    elif grid_cols and not any(sp.fixed_h for sp in out_specs):
+        report.add("BOX_COLS_REDUCED", "info", "항목이 길어 상자를 1열로 배치함", pid, path)
     geom = bg.plan_box(col_w, title, plan, font, pct)
     report.add("BOX_HEIGHT_ESTIMATED", "info",
                f"상자 높이({geom.height})는 줄 수로 추정한 값 — 한글에서 글이 넘치거나 남으면 상자 크기를 조절하세요", pid, path)
-    line_lists = [(sp.list_kind, sp.list_group) for sp in out_specs] if any(sp.list_kind for sp in out_specs) else []
+    line_lists = [(sp.list_kind, sp.list_group) for sp in out_specs] if not two and any(sp.list_kind for sp in out_specs) else []
     return ParagraphSpec([BoxPart(bg.display_title(title), lines, geom, tab_cols=tab_cols, tab_w=int(text_w),
-                                  line_lists=line_lists)],
+                                  line_lists=line_lists,
+                                  line_marks=[sp.box_mark for sp in out_specs] if any(sp.box_mark for sp in out_specs) else [])],
                          role="box", problem_id=pid)
 
 
@@ -1033,7 +1249,7 @@ def _figure_picture(fig: dict, k: int, pid, report: ExportReport, layout, images
 
 
 def _is_sub_head(parts: list) -> bool:
-    return bool(parts) and isinstance(parts[0], str) and _SUB_HEAD.match(parts[0]) is not None
+    return bool(parts) and isinstance(parts[0], str) and _SUB_HEAD.match(strip_marks(parts[0])) is not None
 
 
 _ESSAY_SUB = re.compile(r"\s*\d{1,2}-\d{1,2}[.)]")

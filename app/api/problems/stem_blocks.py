@@ -5,6 +5,7 @@
   {"type":"sub",       "inlines":[...]}   # 소문항 머리(1-1. (2) …). 문단과 모양이 같고, 내보낼 때 위에 간격이 붙는다
   {"type":"box",   "title":"<보기>" | "", "paragraphs":[{"inlines":[...]}, ...]}   # title이 ""이면 제목 없는 상자(조건 상자)
   {"type":"table", "rows":[[[inline, ...], ...], ...], "caption":[inline, ...], "shade":{"rows":[행, ...],"cols":[열, ...]}, "merges":[[행,열,세로,가로], ...]}   # 셀 = 조각 목록(선택지 한 개와 같은 모양), 모든 행의 칸 수가 같다. merges는 선택(칸 합치기, 0부터)
+  상자·그림(content.figures[i])에는 선택 필드 caption:[inline, ...], caption_pos:"top"|"bottom", caption_align:"left"|"center"|"right"가 있다(없으면 상자는 위·왼쪽, 그림은 아래·가운데)
   {"type":"figure", "fig":"<그림 id>"}   # 그림 자리표시: 그림을 문단 사이 이 자리에 낸다. 글이 없다. 이 블록이 있는 그림은 placement를 따르지 않는다
 조각 위치(path)는 웹이 그 자리로 이동하는 데 쓴다:
   stem/{b}/inlines/{i}  ·  stem/{b}/paragraphs/{p}/inlines/{i}  ·  stem/{b}/rows/{r}/{c}/{i}
@@ -16,6 +17,27 @@ MAX_BOX_LINES = 30
 MAX_TITLE = 20
 MAX_TABLE_ROWS = 40
 MAX_TABLE_COLS = 12
+MAX_CAPTION_INLINES = 20
+CAPTION_POS = ("top", "bottom")
+CAPTION_ALIGN = ("left", "center", "right")
+
+
+def clean_caption(src: dict, dst: dict, bad) -> None:
+    """src의 caption·caption_pos·caption_align을 검사해 dst에 넣는다(상자 블록·그림 공용). 캡션이 비면 세 키 모두 뺀다.
+    위치·정렬이 모르는 값이면 저장하지 않는다(내보낼 때 기본값을 쓴다)."""
+    for k in ("caption", "caption_pos", "caption_align"):
+        dst.pop(k, None)
+    raw = src.get("caption")
+    cap = _checked(inline_list(raw), raw, bad)
+    if not cap:
+        return
+    if len(cap) > MAX_CAPTION_INLINES:
+        raise bad("캡션 조각이 너무 많아요.")
+    dst["caption"] = cap
+    if src.get("caption_pos") in CAPTION_POS:
+        dst["caption_pos"] = src["caption_pos"]
+    if src.get("caption_align") in CAPTION_ALIGN:
+        dst["caption_align"] = src["caption_align"]
 
 
 def inline_list(x) -> list:
@@ -31,6 +53,8 @@ def block_groups(block: dict):
     if t == "figure":
         return   # 그림 자리표시에는 글이 없다
     if t == "box":
+        if block.get("caption"):
+            yield inline_list(block.get("caption"))
         for p in block.get("paragraphs") or []:
             yield inline_list(p)
     elif t == "table":
@@ -56,6 +80,8 @@ def iter_stem_inlines(content: dict):
     for bi, block in enumerate(content.get("stem") or []):
         t = block.get("type") or "paragraph"
         if t == "box":
+            for ii, inl in enumerate(inline_list(block.get("caption"))):
+                yield f"stem/{bi}/caption/{ii}", inl
             for pi, p in enumerate(block.get("paragraphs") or []):
                 for ii, inl in enumerate(inline_list(p)):
                     yield f"stem/{bi}/paragraphs/{pi}/inlines/{ii}", inl
@@ -101,6 +127,7 @@ def normalize_block(block: dict, bad) -> dict:
             raise bad("상자의 줄이 너무 많아요.")
         out = {k: v for k, v in block.items() if k != "inlines"}
         out.update(type="box", title=title, paragraphs=[{"inlines": _checked(inline_list(p), p, bad)} for p in paras])
+        clean_caption(block, out, bad)
         return out
     if t == "table":
         rows = block.get("rows") or []

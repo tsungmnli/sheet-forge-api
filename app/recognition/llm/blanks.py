@@ -7,6 +7,7 @@
 import re
 
 from ...export.math.blank_box import merge_split_math
+from .styles import styled
 
 _NAME = r"\(\s*[가-하]\s*\)"
 _BOX_LATEX = {"\\Box", "\\square", "\\Square", "□"}
@@ -55,8 +56,9 @@ def _glue_brackets(items: list) -> list:
 
 
 def fix_blanks(inlines: list, nulls: bool = True) -> list:
-    def text(v):
-        return {"t": "text", "v": v, "latex": None} if nulls else {"t": "text", "v": v}
+    def text(v, src=None):
+        d = {"t": "text", "v": v, "latex": None} if nulls else {"t": "text", "v": v}
+        return styled(d, src) if src else d
 
     def blank(name):
         return {"t": "blank", "v": _label(name), "latex": None} if nulls else {"t": "blank", "v": _label(name)}
@@ -79,7 +81,7 @@ def fix_blanks(inlines: list, nulls: bool = True) -> list:
             if m:
                 out.append(blank(m.group(1)))
                 if nxt[m.end():]:
-                    out.append(text(nxt[m.end():]))
+                    out.append(text(nxt[m.end():], items[i + 1]))
                 i += 2
                 continue
         if t == "text" and "□" in (it.get("v") or ""):
@@ -87,12 +89,12 @@ def fix_blanks(inlines: list, nulls: bool = True) -> list:
             for m in _IN_TEXT.finditer(v):
                 hit = True
                 if v[pos:m.start()]:
-                    out.append(text(v[pos:m.start()]))
+                    out.append(text(v[pos:m.start()], it))
                 out.append(blank(m.group(1)))
                 pos = m.end()
             if hit:
                 if v[pos:]:
-                    out.append(text(v[pos:]))
+                    out.append(text(v[pos:], it))
                 i += 1
                 continue
         out.append(it)

@@ -27,7 +27,8 @@ def _box_entries(block: dict, bi: int) -> tuple[list, int]:
     for k, para in enumerate(block.get("paragraphs") or []):
         inl = para.get("inlines") if isinstance(para, dict) else para
         for chunk in _split_inline_lines(inl) or [inl]:   # 사진에서 줄이 바뀐 자리는 상자 안에서도 줄이 바뀐다
-            cand = detect_list_item(chunk)
+            pic = any(isinstance(il, dict) and il.get("t") == "image" for il in chunk or [])
+            cand = None if pic else detect_list_item(chunk, box=True)   # 그림 줄의 ㄱ.은 번호가 아니라 글자로 나간다
             if cand:
                 sp = ParagraphSpec([cand.prefix], role="body")
                 sp.list_kind, sp.list_value, sp.list_parts = cand.kind, cand.value, [f"{_TOKEN}{k}"]

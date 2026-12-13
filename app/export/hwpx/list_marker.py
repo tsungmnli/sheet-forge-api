@@ -7,6 +7,8 @@
 import re
 from dataclasses import dataclass
 
+from .text_style import style_mask
+
 from .numbering import BULLET_PREFIX
 
 _ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"]
@@ -53,6 +55,7 @@ _COMPILED = [(k, re.compile(p), f) for k, p, f in _KINDS]
 _TEXT_HEAD = [(k, re.compile(r"\s*" + p + r"(?=\s|$)"), f) for k, p, f in _KINDS]
 _MATH_ALL = [(k, re.compile(p + r"$"), f) for k, p, f in _KINDS]
 _BULLET_HEAD = re.compile(r"\s*([" + _BULLETS + r"])(?=\s|$)")   # 기호 바로 뒤가 공백이어야 한다
+_BULLET_HEAD_BOX = re.compile(r"\s*([" + _BULLETS + r"○])(?=\s|$)")   # 상자 안에서는 ○도 글머리표(사진의 ○ 항목). 본문에서는 빈칸·정답 표시와 헷갈려 뺀다
 _BAD_AFTER = re.compile(r"[,.;:)\]、]")   # 수식 표식 바로 뒤에 붙으면 목록이 아니다
 _CMD = re.compile(r"\\(?:mathrm|text|rm|mathbf|textbf|operatorname)(?![A-Za-z])")
 
@@ -126,7 +129,7 @@ def fold_paren_roman(inlines):
         if i + 2 < n and _open_paren_at_boundary(a, out):
             b, c = inlines[i + 1], inlines[i + 2]
             if (isinstance(b, dict) and b.get("t") == "math" and isinstance(c, dict) and c.get("t") == "text"
-                    and isinstance(c.get("v"), str) and c["v"][:1] == ")"):
+                    and isinstance(c.get("v"), str) and c["v"][:1] == ")" and style_mask(a) == style_mask(c)):
                 tok = re.sub(r"[{}\s\\]", "", _CMD.sub("", str(b.get("latex") or "")))
                 if tok in _FOLD_ROMAN:
                     out.append({**a, "v": a["v"] + tok + c["v"]})
@@ -137,8 +140,9 @@ def fold_paren_roman(inlines):
     return out
 
 
-def detect_list_item(inlines):
-    """문단 inlines가 목록 표식으로 시작하면 ListCandidate, 아니면 None. 표식은 글이거나 수식일 수 있다."""
+def detect_list_item(inlines, box: bool = False):
+    """문단 inlines가 목록 표식으로 시작하면 ListCandidate, 아니면 None. 표식은 글이거나 수식일 수 있다.
+    box=True는 상자 안 줄: 글머리표로 ○도 인정한다."""
     if not inlines:
         return None
     first = inlines[0]
@@ -160,7 +164,7 @@ def detect_list_item(inlines):
             token = v[:m.end()].strip()
             new = ([{**first, "v": rest}] if rest else []) + list(inlines[1:])
             return ListCandidate(kind, fn(m.group(1)), token + " ", new)
-        m = _BULLET_HEAD.match(v)
+        m = (_BULLET_HEAD_BOX if box else _BULLET_HEAD).match(v)
         if m:   # 글머리표: 번호가 없어 값은 늘 1이고, 같은 기호가 이어질 때만 목록이 된다(resolve_lists)
             rest = v[m.end():].lstrip()
             if not rest and len(inlines) < 2:

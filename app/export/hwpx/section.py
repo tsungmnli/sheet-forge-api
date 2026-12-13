@@ -3,6 +3,7 @@ import re
 from dataclasses import dataclass
 from xml.sax.saxutils import escape
 
+from .text_style import MARK_RE, mark, mask_of
 from .errors import TemplateError
 from .box_geometry import text_em
 from .builders import (BLANK_H_RATIO, BLANK_MIN_W, BLANK_TEXT_MARGIN, LINE_SEP, BlankPart, BoxPart, LineBreak, Picture, Tab,
@@ -458,13 +459,16 @@ def _split_cell_lines(parts):
     if not isinstance(parts, list) or not any(isinstance(p, str) and LINE_SEP in p for p in parts):
         return [parts]
     lines = [[]]
+    style = 0
     for p in parts:
         if isinstance(p, str):
-            segs = p.split(LINE_SEP)
-            if segs[0]:
-                lines[-1].append(segs[0])
-            for seg in segs[1:]:
-                lines.append([seg] if seg else [])
+            for k, seg in enumerate(p.split(LINE_SEP)):
+                if k:   # 서식이 줄을 넘어가면 다음 문단에서 다시 연다
+                    lines.append([mark(style)] if style else [])
+                if seg:
+                    lines[-1].append(seg)
+                    found = MARK_RE.findall(seg)
+                    style = mask_of(found[-1]) if found else style
         else:
             lines[-1].append(p)
     return lines
@@ -473,8 +477,9 @@ def _split_cell_lines(parts):
 class _Ctx:
     """문서 순서대로 수식 id·zOrder를 부여한다(같은 입력 → 같은 바이트)."""
 
-    def __init__(self, base_unit: int):
+    def __init__(self, base_unit: int, registry=None):
         self.base_unit = base_unit
+        self.registry = registry   # 서식 있는 글자 모양을 받는 곳. 없으면 서식을 버린다
         self.n_eq = 0
         self.n_pic = 0
         self.n_box = 0
@@ -495,7 +500,7 @@ class _Ctx:
             segs = _split_cell_lines(parts)
             if t.diagonal and t.diag_pr and (r, c) == (0, 0):   # 첫 줄은 오른쪽, 다음 줄부터는 왼쪽
                 return "".join(para(seg, c, t.diag_pr[min(k, 1)]) for k, seg in enumerate(segs))
-            return "".join(para(seg, c) for seg in segs)
+            return "".join(para(seg, c, t.cell_prs[r][c] if t.cell_prs else None) for seg in segs)
 
         cap = para(t.caption, ch=0) if t.caption else ""   # 표 제목이 문서 순서로 먼저라 수식 id도 먼저 받는다(제목은 본문 크기)
         saved_unit = self.base_unit
@@ -557,10 +562,31 @@ def _runs(parts, ctx: "_Ctx", char_pr: int = 0) -> str:
     수식 뒤에 글자가 이어지지 않으면 빈 <hp:t/>를 둔다(README 4.3 샘플의 모양) [제안: 한글 확인 필요]."""
     if isinstance(parts, str):
         parts = [parts] if parts else []
-    items, buf = [], None
+    runs, items, buf, style = [], [], None, 0
+
+    def close_run():
+        nonlocal items, buf
+        if buf is not None:
+            items.append(f"<hp:t>{buf}</hp:t>")
+        elif items and not items[-1].startswith(("<hp:t>", "<hp:t/>")):
+            items.append("<hp:t/>")
+        if items:
+            cid = ctx.registry.styled_char(char_pr, style) if style and ctx.registry else char_pr
+            runs.append(f'<hp:run charPrIDRef="{cid}">{"".join(items)}</hp:run>')
+        items, buf = [], None
+
     for k, p in enumerate(parts):
-        if isinstance(p, (str, Tab, LineBreak)):   # 글자·탭·줄바꿈은 한 <hp:t> 안에 둔다 [README 4.2, sample.hwpx]
-            buf = (buf or "") + (escape(p) if isinstance(p, str) else TAB_XML if isinstance(p, Tab) else LINEBREAK_XML)
+        if isinstance(p, str):
+            for j, seg in enumerate(MARK_RE.split(p)):
+                if j % 2:   # 서식 표시: 모양이 바뀌면 run을 새로 연다
+                    if mask_of(seg) != style:
+                        close_run()
+                        style = mask_of(seg)
+                elif seg:
+                    buf = (buf or "") + escape(seg)
+            continue
+        if isinstance(p, (Tab, LineBreak)):   # 글자·탭·줄바꿈은 한 <hp:t> 안에 둔다 [README 4.2, sample.hwpx]
+            buf = (buf or "") + (TAB_XML if isinstance(p, Tab) else LINEBREAK_XML)
             continue
         if buf is not None:
             items.append(f"<hp:t>{buf}</hp:t>")
@@ -570,10 +596,8 @@ def _runs(parts, ctx: "_Ctx", char_pr: int = 0) -> str:
                      else ctx.title_table(p) if isinstance(p, TitlePart) else ctx.table(p) if isinstance(p, TablePart) else ctx.equation(p.script))
         if k + 1 >= len(parts) or not isinstance(parts[k + 1], (str, Tab, LineBreak)):
             items.append("<hp:t/>")
-    if buf is not None:
-        items.append(f"<hp:t>{buf}</hp:t>")
-    inner = "".join(items) or "<hp:t/>"
-    return f'<hp:run charPrIDRef="{char_pr}">{inner}</hp:run>'
+    close_run()
+    return "".join(runs) or f'<hp:run charPrIDRef="{char_pr}"><hp:t/></hp:run>'
 
 
 def paragraph_xml(pid_attr: int, para_pr_id: int, parts, ctx: "_Ctx | None" = None, prefix: str = "",
@@ -585,7 +609,7 @@ def paragraph_xml(pid_attr: int, para_pr_id: int, parts, ctx: "_Ctx | None" = No
 
 def render_section(template_xml: str, layout: LayoutContext, paragraphs: list,
                    footer: "FooterStyle | None" = None, title_table: bool = False,
-                   header_mark: "HeaderMarkStyle | None" = None) -> str:
+                   header_mark: "HeaderMarkStyle | None" = None, registry=None) -> str:
     """paragraphs: [(para_pr_id, parts), ...] (parts: str 또는 str|Equation 리스트).
     첫 항목은 템플릿 첫 문단(secPr·colPr run)에 합쳐 방출 [제안]."""
     if not paragraphs:
@@ -631,7 +655,7 @@ def render_section(template_xml: str, layout: LayoutContext, paragraphs: list,
         if title_table:   # 첫 쪽에 제목 상자가 있으면 첫 쪽 머리말은 숨긴다(둘째 쪽부터 보인다)
             secpr_run = _need1(r'hideFirstHeader="0"', 'hideFirstHeader="1"', secpr_run)
 
-    ctx = _Ctx(layout.eq_font_hwp)
+    ctx = _Ctx(layout.eq_font_hwp, registry)
     first_pr, first_parts = paragraphs[0]
     first_tag = _need1(r'paraPrIDRef="\d+"', f'paraPrIDRef="{first_pr}"', first_tag)
     first_tag = _need1(r' id="\d+"', f' id="{PARA_ID_BASE}"', first_tag)

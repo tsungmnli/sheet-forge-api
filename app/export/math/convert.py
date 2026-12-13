@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from .blank_box import fill_marks, to_marks
 from .emit import est_width
-from .parser import Ctx, MathError, parse
+from .parser import Ctx, MathError, parse, unslash_circled
 from .wrap import emit_wrapped, plan_wrap
 
 
@@ -48,6 +48,7 @@ def convert(latex: str, allow_documented: bool = False, *, max_width_em: float |
     ctx = Ctx()
     if not latex or not latex.strip():
         return ConvertResult("", False, error="빈 수식", error_pos=0)
+    latex = unslash_circled(latex)
     latex, box_names = to_marks(latex)   # \boxed{\text{(가)}} → 자리표시, 끝에 BOX{~ ~}로 채움
     try:
         nodes = parse(latex, ctx)
