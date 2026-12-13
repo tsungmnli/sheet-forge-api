@@ -146,6 +146,12 @@ def join_stem_leaf(inl: list):
     return out, changed
 
 
+def _paren_relation(lx: str) -> bool:
+    """`(k<0)`처럼 괄호 하나로 통째로 감싼 부등식·등식인가."""
+    lx = lx.strip()
+    return lx.startswith("(") and lx.endswith(")") and bool(_RELATION.search(lx)) and lx.count("(") == lx.count(")")
+
+
 def merge_adjacent_math(inl: list):
     """사이에 글이 없이 바로 이어진 math 조각(`$3$`+`$\\text{kg}$`)을 한 math로 합친다."""
     out, changed = [], False
@@ -153,7 +159,7 @@ def merge_adjacent_math(inl: list):
         prev = out[-1] if out else None
         a = (prev.get("latex") or "").rstrip() if prev and prev.get("t") == "math" else ""
         b = (it.get("latex") or "").lstrip() if it.get("t") == "math" else ""
-        if a and b:
+        if a and b and not _paren_relation(b):   # `(k<0)`은 앞 식에 붙이지 않고 따로 둔다
             sep = " " if _CMD_END.search(a) and re.match(r"[A-Za-z]", b) else ""   # `\\alpha`+`x`가 `\\alphax`가 되지 않게
             out[-1] = _m(a + sep + b)
             changed = True

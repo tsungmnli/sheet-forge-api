@@ -23,7 +23,7 @@ def run(*paras, choices=None):
 class RepairTest(unittest.TestCase):
     def test_restores_control_characters_in_latex(self):
         n, flat, _ = run([T("함수 "), M("\x0crac{1}{2}"), T("와 "), M("\text{x}"), T("의 값"),
-                          M("a\x08eta"), M("\r" + "ight"), M("\n" + "eq")])
+                          M("a\x08eta"), T(", "), M("\r" + "ight"), T(", "), M("\n" + "eq")])
         self.assertEqual(n, 5)
         self.assertEqual([v for t, v in flat[0] if t == "math"],
                          ["\\frac{1}{2}", "\\text{x}", "a\\beta", "\\right", "\\neq"])
