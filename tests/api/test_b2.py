@@ -99,12 +99,26 @@ class UnitTest(unittest.TestCase):
         ok = normalize_content(ContentIn.model_validate(doc({"t": "image", "ref": "img_ok"})),
                                [{"id": "fig_1", "raw_ref": "img_ok", "clean_ref": None}])
         self.assertEqual(len(ok["figures"]), 1)   # 서버가 가진 그림은 요청에서 빠져도 지워지지 않는다
+        # 상자 안 통째 그림 자리표시는 저장되고, 중복·삭제된 그림은 자동으로 정리된다
+        box_doc = {"stem": [{"type": "box", "title": "", "paragraphs": [
+            {"inlines": [T("위")]}, {"inlines": [{"t": "image", "fig": "fig_1"}]},
+            {"inlines": [{"t": "image", "fig": "fig_1"}]}, {"inlines": [{"t": "image", "fig": "fig_gone"}]},
+            {"inlines": [T("아래")]}]}], "choices": {"items": [], "layout": "auto"}, "figures": []}
+        norm = normalize_content(ContentIn.model_validate(box_doc),
+                                 [{"id": "fig_1", "raw_ref": "img_ok", "clean_ref": None}])
+        self.assertEqual(len(norm["stem"][0]["paragraphs"]), 3)
+        self.assertEqual(norm["stem"][0]["paragraphs"][1]["inlines"], [{"t": "image", "fig": "fig_1"}])
 
     def test_merge_figures(self):
         stored = [{"id": "fig_1", "raw_ref": "a", "clean_ref": "b", "use": "clean", "placement": "after_stem",
                    "width_mm": 60}]
         out = merge_figures([{"id": "fig_1", "use": "raw", "width_mm": 80}], stored)
         self.assertEqual((out[0]["use"], out[0]["width_mm"], out[0]["raw_ref"]), ("raw", 80, "a"))
+        # width_mm=None은 자동 크기로 되돌린다. 빠진 경우에는 기존 값을 유지한다
+        cleared = merge_figures([{"id": "fig_1", "width_mm": None}], stored)
+        self.assertIsNone(cleared[0]["width_mm"])
+        kept = merge_figures([{"id": "fig_1", "use": "raw"}], stored)
+        self.assertEqual(kept[0]["width_mm"], 60)
         for bad in ({"id": "fig_x"}, {"id": "fig_1", "raw_ref": "zzz"}):
             with self.assertRaises(ApiError) as cm:
                 merge_figures([bad], stored)

@@ -42,6 +42,7 @@ def purge_trash(session, cutoff: datetime) -> dict:
         refs.extend([crop_ref] if crop_ref else [])
         refs.extend(_figure_refs(content))
         refs.extend(_figure_refs({"figures": (meta or {}).get("removed_figures")}))  # 지웠지만 보관 중이던 그림
+        refs.extend(c["ref"] for c in (meta or {}).get("merged_crops") or [] if isinstance(c, dict) and c.get("ref"))
     counts["segment"] = session.execute(delete(Segment).where(
         *old(Segment), ~exists(select(Problem.id).where(Problem.segment_id == Segment.id)))).rowcount
     rows = session.execute(delete(Page).where(
@@ -67,7 +68,9 @@ def _referenced(session, ref: str) -> bool:
     return bool(
         session.execute(select(Page.id).where((Page.original_ref == ref) | (Page.corrected_ref == ref)).limit(1)).first()
         or session.execute(select(Problem.id).where(
-            (Problem.crop_ref == ref) | (func.strpos(cast(Problem.content, Text), ref) > 0)).limit(1)).first())
+            (Problem.crop_ref == ref)
+            | (func.strpos(cast(Problem.content, Text), ref) > 0)
+            | (func.strpos(cast(Problem.ocr_meta, Text), ref) > 0)).limit(1)).first())
 
 
 def delete_unreferenced_images(session, store, refs) -> dict:

@@ -56,6 +56,25 @@ class FigureSlotTest(unittest.TestCase):
         self.assertEqual(kept_slots(kept, RAW), [2])
         self.assertEqual(kept_slots(kept, RAW + RAW), [None])
 
+    def test_parse_and_place_figure_inside_box(self):
+        txt = ('{"stem":[{"type":"paragraph","inlines":[{"t":"text","v":"문제","latex":null}]},'
+               '{"type":"box","title":null,"paragraphs":[{"inlines":[{"t":"text","v":"위 문장","latex":null}]},'
+               '{"inlines":[{"t":"text","v":"아래 문장","latex":null}]}]}],'
+               '"choices":null,"figures":[{"box_2d":[300,300,600,700],"placement":"after_stem",'
+               '"after_blocks":null,"in_box_block":1,"after_box_paragraphs":1}]}')
+        parsed = parse_read_json(txt)
+        self.assertEqual(parsed["figures"][0]["in_box_block"], 1)
+        self.assertEqual(parsed["figures"][0]["after_box_paragraphs"], 1)
+
+        figs, afters = figures_with_slots(parsed["figures"])
+        stem = [P("문제"), {"type": "box", "title": "", "paragraphs": [P("위 문장"), P("아래 문장")]}]
+        placed = place_figures(stem, figs, afters)
+        self.assertEqual(len(placed), 2)   # 상자 밖으로 빠져나오지 않는다
+        paras = placed[1]["paragraphs"]
+        self.assertEqual(len(paras), 3)
+        self.assertEqual(paras[1], {"inlines": [{"t": "image", "fig": figs[0]["id"]}]})
+        self.assertTrue(figs[0]["auto_placed"])
+
 
 if __name__ == "__main__":
     unittest.main()

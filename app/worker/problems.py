@@ -34,7 +34,7 @@ DEFAULT_CLEAN_COLOR = "keep"   # 기본은 색 유지: 인쇄된 색 그림이 �
 
 def level_key(level: int, color: str) -> str:
     return f"k{level}" if color == "keep" else str(level)
-FIGURE_WIDTH_MM = 60.0      # 읽기에서 만든 그림의 기본 폭(add_figure 기본값과 같다)
+FIGURE_WIDTH_MM = None      # 읽기에서 만든 그림은 자동 크기(None): 원본 비율과 가로·세로 모양에 맞춰 내보낼 때 계산한다
 CHOICES_PAD = (0.01, 0.025, 0.01)   # 선택지 그림 상자 여유(좌우, 위, 아래). 문제 크롭 대비 비율, 사진 1장 기준
 CHOICES_WIDTH_MM = 85.0     # 선택지 그림은 그래프 여러 개가 한 장이라 넓게 넣는다(단보다 넓으면 내보낼 때 단 폭에 맞춘다)
 
@@ -49,6 +49,14 @@ def _pad_choices_figure(figures: list) -> None:
         f["bbox"] = [max(0.0, x0 - side), max(0.0, y0 - top), min(1.0, x1 + side), min(1.0, y1 + bottom)]
 
 
+def _slot_of(f: dict):
+    ib = f.get("in_box_block")
+    if isinstance(ib, int) and not isinstance(ib, bool) and ib >= 0:
+        abp = f.get("after_box_paragraphs")
+        return {"box": ib, "after": abp if isinstance(abp, int) and not isinstance(abp, bool) and abp >= 0 else None}
+    return f.get("after_blocks")
+
+
 def _valid_raw(raw_figures) -> list:
     """읽기 결과의 그림 상자 중 쓸 수 있는 것만 [{bbox(0~1,[x0,y0,x1,y1]), placement, after}]로 바꾼다."""
     out = []
@@ -60,7 +68,7 @@ def _valid_raw(raw_figures) -> list:
         if x1 - x0 < 0.01 or y1 - y0 < 0.01:
             continue
         out.append({"bbox": [x0, y0, x1, y1], "placement": f.get("placement") or "after_stem",
-                    "after": f.get("after_blocks")})
+                    "after": _slot_of(f)})
     return out
 
 
@@ -101,22 +109,61 @@ def kept_slots(kept: list, raw_figures) -> list:
     return afters
 
 
+def _resolve_box_index(stem: list, want: int) -> int | None:
+    """in_box_block이 가리키는 상자 블록의 실제 stem 인덱스. 소문항 분리로 번호가 밀렸으면 가장 가까운 상자를 찾는다."""
+    if 0 <= want < len(stem) and isinstance(stem[want], dict) and stem[want].get("type") == "box":
+        return want
+    boxes = [i for i, b in enumerate(stem) if isinstance(b, dict) and b.get("type") == "box"]
+    if not boxes:
+        return None
+    return min(boxes, key=lambda i: (abs(i - want), i))
+
+
 def place_figures(stem: list, figs: list, afters: list) -> list:
-    """자리(afters)가 있는 본문 뒤 그림의 자리표시 블록을 stem의 그 자리에 넣는다. 같은 자리면 위→아래, 왼→오른 순서."""
+    """자리(afters)가 있는 본문 뒤 그림의 자리표시 블록을 stem 또는 상자(box) 안 그 자리에 넣는다. 같은 자리면 위→아래, 왼→오른 순서."""
     n = len(stem)
     at: dict = {}
+    box_at: dict = {}   # box_idx -> {after_para -> [fig, ...]}
     for fig, a in zip(figs, afters):
-        if isinstance(a, int) and not isinstance(a, bool) and a >= 0 and (fig.get("placement") or "after_stem") == "after_stem":
+        if (fig.get("placement") or "after_stem") != "after_stem":
+            continue
+        if isinstance(a, dict) and isinstance(a.get("box"), int) and not isinstance(a.get("box"), bool):
+            bi = _resolve_box_index(stem, a["box"])
+            if bi is not None:
+                box_at.setdefault(bi, []).append((fig, a.get("after")))
+                continue
+        if isinstance(a, int) and not isinstance(a, bool) and a >= 0:
             at.setdefault(min(a, n), []).append(fig)
-    if not at:
+    if not at and not box_at:
         return stem
+    pos_key = lambda f: ((f.get("bbox") or [0, 0])[1], (f.get("bbox") or [0, 0])[0])  # noqa: E731
+    work = list(stem)
+    for bi, entries in box_at.items():
+        blk = dict(work[bi])
+        paras = list(blk.get("paragraphs") or [])
+        m = len(paras)
+        by_pos: dict = {}
+        for fig, ap in entries:
+            slot = m if ap is None else min(max(0, ap), m)
+            by_pos.setdefault(slot, []).append(fig)
+        new_paras = []
+        for i in range(m + 1):
+            for fig in sorted(by_pos.get(i, []), key=pos_key):
+                new_paras.append({"inlines": [{"t": "image", "fig": fig["id"]}]})
+                fig["auto_placed"] = True
+            if i < m:
+                new_paras.append(paras[i])
+        blk["paragraphs"] = new_paras
+        work[bi] = blk
+    if not at:
+        return work
     out: list = []
     for i in range(n + 1):
-        for fig in sorted(at.get(i, []), key=lambda f: ((f.get("bbox") or [0, 0])[1], (f.get("bbox") or [0, 0])[0])):
+        for fig in sorted(at.get(i, []), key=pos_key):
             out.append({"type": "figure", "fig": fig["id"]})
             fig["auto_placed"] = True
         if i < n:
-            out.append(stem[i])
+            out.append(work[i])
     return out
 
 
@@ -212,7 +259,9 @@ def handle_figure_clean(db, store, cleaner, job) -> None:
             if p is None or p.crop_ref is None:
                 return  # 문제나 그림이 그 사이 지워짐
             f0 = _find_figure(p, fid)
-            pid, crop_ref, bbox = p.id, p.crop_ref, list(f0["bbox"])
+            pid, crop_ref, bbox = p.id, f0.get("crop_ref") or p.crop_ref, list(f0["bbox"])
+            if not crop_ref:
+                return
             prev_level = f0.get("clean_level")
             # 이미 정리해 본 그림은 그때 고른 색 처리를 이어 가고(옛 그림은 erase), 처음이면 기본값을 쓴다
             prev_color = (f0.get("clean_color") or "erase") if prev_level is not None else DEFAULT_CLEAN_COLOR

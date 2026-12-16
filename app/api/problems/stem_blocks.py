@@ -97,12 +97,36 @@ def iter_stem_inlines(content: dict):
                 yield f"stem/{bi}/inlines/{ii}", inl
 
 
+def _is_whole_fig(il) -> bool:
+    return isinstance(il, dict) and il.get("t") == "image" and il.get("fig") is not None and il.get("box") is None
+
+
 def without_figure_blocks(content: dict) -> dict:
-    """그림 자리표시 블록을 뺀 content. 수정 통계에서 글만 비교할 때 쓴다(자리표시가 끼어 문단 합침·쪽갬으로 잡히지 않게)."""
+    """그림 자리표시(본문 블록과 상자 안 단독 그림 줄)를 뺀 content. 수정 통계에서 글만 비교할 때 쓴다."""
     stem = content.get("stem") or []
-    if not any(isinstance(b, dict) and b.get("type") == "figure" for b in stem):
-        return content
-    return {**content, "stem": [b for b in stem if not (isinstance(b, dict) and b.get("type") == "figure")]}
+    changed = False
+    out = []
+    for b in stem:
+        if isinstance(b, dict) and b.get("type") == "figure":
+            changed = True
+            continue
+        if isinstance(b, dict) and b.get("type") == "box":
+            paras = b.get("paragraphs") or []
+            kept = []
+            for p in paras:
+                inls = inline_list(p)
+                if any(_is_whole_fig(il) for il in inls):
+                    changed = True
+                    rest = [il for il in inls if not _is_whole_fig(il)]
+                    if rest:
+                        kept.append({"inlines": rest})
+                else:
+                    kept.append(p)
+            if len(kept) != len(paras) or any(a is not b_ for a, b_ in zip(kept, paras)):
+                out.append({**b, "paragraphs": kept})
+                continue
+        out.append(b)
+    return {**content, "stem": out} if changed else content
 
 
 def normalize_block(block: dict, bad) -> dict:

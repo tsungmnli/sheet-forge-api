@@ -18,11 +18,12 @@ from .crop_stale import REREAD_UNITS, is_stale, stale_rows
 from .edit_stats import count_edits
 from ..core.errors import ApiError
 from ..core.clock import kst_today
-from .choice_split import (check_boxes, choice_refs, is_box_piece, map_inlines, put_box_lines, put_sub_pieces, split_figure,
-                           split_target, stem_piece_inlines, strip_split)
+from .choice_split import (check_boxes, choice_refs, is_box_block, is_box_piece, is_whole_figure_inline, line_inlines,
+                           map_inlines, put_box_lines, put_sub_pieces, split_figure, split_target, stem_piece_inlines, strip_split)
 from .figure_erase import erase_base_ref, prepare_erased
 from ..core.messages import friendly
-from .problem_logic import (MAX_FIGURES, analyze, empty_content, heal_content, normalize_content, preview, preview_tex, search_text)
+from .problem_logic import (MAX_FIGURES, MAX_STEM_BLOCKS, analyze, empty_content, heal_content, normalize_content, preview, preview_tex, search_text)
+from .problem_merge import clone_crop_ref, has_busy_figures, merge_source_content, merged_points
 from ..core.repo import alive, soft_delete
 from ..exams.segment_service import check_bbox, has_problem
 from ..core.serialize import POLL_MS, image_url
@@ -109,6 +110,30 @@ def _export_marks(content: dict) -> list:
         return []
 
 
+def _with_view_urls(content):
+    """응답 표시용 url을 붙여 돌려준다(저장된 값은 바꾸지 않는다):
+    - 선택지·상자 조각(fig·box)의 url·rect, 옛 ref 조각의 url
+    - 다른 문제에서 합쳐 온 그림의 원본 크롭 주소(crop_url)"""
+    out = _with_choice_urls(content)
+    figs = (out or {}).get("figures") or []
+    if any(isinstance(f, dict) and f.get("crop_ref") for f in figs):
+        out = {**out, "figures": [
+            dict(f, crop_url=image_url(f["crop_ref"])) if isinstance(f, dict) and f.get("crop_ref") else f
+            for f in figs
+        ]}
+    return out
+
+
+def _extra_crops(p: Problem) -> list:
+    out = []
+    for c in (p.ocr_meta or {}).get("merged_crops") or []:
+        if isinstance(c, dict) and c.get("ref"):
+            url = image_url(c["ref"])
+            if url:
+                out.append({"url": url, "label": str(c.get("label") or "")})
+    return out
+
+
 def problem_view(session, p: Problem) -> dict:
     seg = session.get(Segment, p.segment_id)
     content = heal_content(p.content)
@@ -117,8 +142,9 @@ def problem_view(session, p: Problem) -> dict:
         blockers = [{"path": "", "code": "EMPTY_PROBLEM", "message": friendly("EMPTY_PROBLEM")}] + blockers
     return {"id": p.id, "exam_id": p.exam_id, "status": p.status, "version": p.version,
             "source": {"page_id": seg.page_id, "segment_id": seg.id, "bbox": list(seg.bbox), "number": seg.number,
-                       "kind": seg.kind, "crop_url": image_url(p.crop_ref), "crop_stale": is_stale(p, seg)},
-            "content": _with_choice_urls(content), "points": p.points, "ocr": {"has_recognized": p.recognized is not None},
+                       "kind": seg.kind, "crop_url": image_url(p.crop_ref), "extra_crops": _extra_crops(p),
+                       "crop_stale": is_stale(p, seg)},
+            "content": _with_view_urls(content), "points": p.points, "ocr": {"has_recognized": p.recognized is not None},
             "hints": hints, "export_marks": _export_marks(p.content),
             "removed_figures": (p.ocr_meta or {}).get("removed_figures") or [],
             "fail_reason": _fail_reason(p),
@@ -362,6 +388,99 @@ def delete_problem(session, owner: str, pid: str, unpick: bool = False) -> None:
     session.commit()
 
 
+def _source_label_for_crop(seg: Segment | None) -> str:
+    if seg is None:
+        return ""
+    num = (seg.number or "").strip()
+    if not num:
+        return "논술형" if seg.kind == "essay" else ""
+    return f"논술형 {num}" if seg.kind == "essay" and "논술" not in num else f"{num}번"
+
+
+def merge_problems(session, store, owner: str, pid: str, version: int, source_ids: list[str],
+                   as_sub: bool = True, remove_sources: bool = True) -> dict:
+    """같은 시험지의 다른 문제들(source_ids 순서대로)을 pid 뒤에 이어 붙인다.
+    문단·소문항·상자·표·그림·선택지를 모두 옮기고, 원본 크롭도 ocr_meta.merged_crops에 보관해 대조할 수 있게 한다."""
+    deduped = list(dict.fromkeys(source_ids))
+    if not deduped or pid in deduped:
+        raise ApiError(422, "REQUEST_INVALID", "합칠 다른 문제를 골라 주세요.")
+    all_ids = sorted({pid, *deduped})
+    locked = {
+        row.id: row for row in session.execute(
+            select(Problem).where(Problem.id.in_(all_ids), *alive(Problem, owner)).order_by(Problem.id).with_for_update()
+        ).scalars().all()
+    }
+    target = locked.get(pid)
+    if target is None:
+        raise ApiError(404, "NOT_FOUND")
+    _check_version(target, version)
+    _require_editable(target)
+    sources = []
+    for sid in deduped:
+        src = locked.get(sid)
+        if src is None or src.exam_id != target.exam_id:
+            raise ApiError(404, "NOT_FOUND")
+        if src.status == "recognizing":
+            raise ApiError(409, "PROBLEM_BUSY")
+        busy = has_busy_figures(src.content)
+        if busy:
+            raise ApiError(409, busy)
+        sources.append(src)
+
+    segs = {
+        s.id: s for s in session.execute(
+            select(Segment).where(Segment.id.in_([p.segment_id for p in sources]))
+        ).scalars().all()
+    }
+    created: list[str] = []
+    try:
+        content = target.content or empty_content()
+        extra_crops = list((target.ocr_meta or {}).get("merged_crops") or [])
+        for src in sources:
+            seg = segs.get(src.segment_id)
+            src_crop_ref = clone_crop_ref(store, src.crop_ref, created)
+            if src_crop_ref:
+                extra_crops.append({"ref": src_crop_ref, "label": _source_label_for_crop(seg)})
+            for prev_extra in (src.ocr_meta or {}).get("merged_crops") or []:
+                if isinstance(prev_extra, dict) and prev_extra.get("ref"):
+                    cloned = clone_crop_ref(store, prev_extra["ref"], created)
+                    if cloned:
+                        extra_crops.append({"ref": cloned, "label": prev_extra.get("label") or ""})
+            content = merge_source_content(
+                content, src.content or empty_content(),
+                source_points=src.points,
+                source_number=seg.number if seg else None,
+                source_crop_ref=src_crop_ref,
+                as_sub=as_sub,
+                store=store,
+                created=created,
+            )
+        if len(content.get("stem") or []) > MAX_STEM_BLOCKS:
+            raise ApiError(422, "REQUEST_INVALID", "합치면 본문 블록이 너무 많아져요.")
+        if len(content.get("figures") or []) > MAX_FIGURES:
+            raise ApiError(422, "REQUEST_INVALID", "합치면 한 문제에 넣을 수 있는 그림 수를 넘어요.")
+        target.content = content
+        target.search_text = search_text(content)
+        target.points = merged_points(target.points, content.get("stem") or [])
+        if extra_crops:
+            target.ocr_meta = {**(target.ocr_meta or {}), "merged_crops": extra_crops}
+        _bump(target)
+        if remove_sources:
+            for src in sources:
+                soft_delete(session, Problem, src.id, owner)
+                seg = segs.get(src.segment_id)
+                if seg is not None and seg.deleted_at is None and seg.marked:
+                    seg.marked = False
+                    seg.updated_at = func.now()
+        touch_exam(session, target.exam_id)
+        session.commit()
+    except Exception:
+        session.rollback()
+        _drop_files(store, *created)
+        raise
+    return problem_view(session, target)
+
+
 # ---------- 그림 ----------
 def _figure(p: Problem, fid: str) -> dict:
     for f in (p.content or {}).get("figures") or []:
@@ -392,10 +511,12 @@ def _undo_file(fig: dict) -> str | None:
     return undo.get("clean_ref") if rd.get("state") == "applied" and undo.get("erased") else None
 
 
-def add_figure(session, owner: str, pid: str, bbox, placement: str, width_mm: float, after: int | None = None) -> dict:
+def add_figure(session, owner: str, pid: str, bbox, placement: str, width_mm: float | None, after: int | None = None,
+               box_block: int | None = None, box_after: int | None = None) -> dict:
     """그림 추가. bbox는 문제 크롭 안 비율 좌표. 크롭·정리는 작업자가 하므로 state=processing으로 돌려준다.
 
     본문 뒤 그림(after_stem)이면 본문에 그림 자리표시도 함께 넣는다(after 블록 바로 아래, 없으면 맨 끝).
+    box_block이 상자 블록을 가리키면 그 상자 안(box_after 줄 바로 아래, 없으면 맨 끝)에 그림 줄을 넣는다.
     선택지 뒤 그림(after_choices)은 본문에 넣지 않는다. 클라이언트가 따로 저장하면 etag가 어긋나서 서버에서 한 번에 한다."""
     p = _load(session, owner, pid, lock=True)
     _require_editable(p)
@@ -407,8 +528,16 @@ def add_figure(session, owner: str, pid: str, bbox, placement: str, width_mm: fl
     content = {**p.content, "figures": figures + [fig]}
     if placement == "after_stem":
         stem = list(content.get("stem") or [])
-        at = len(stem) if after is None else min(after + 1, len(stem))
-        content["stem"] = [*stem[:at], {"type": "figure", "fig": fig["id"]}, *stem[at:]]
+        if box_block is not None and 0 <= box_block < len(stem) and is_box_block(stem[box_block]):
+            blk = dict(stem[box_block])
+            paras = list(blk.get("paragraphs") or [])
+            at = len(paras) if box_after is None else min(box_after + 1, len(paras))
+            blk["paragraphs"] = [*paras[:at], {"inlines": [{"t": "image", "fig": fig["id"]}]}, *paras[at:]]
+            stem[box_block] = blk
+            content["stem"] = stem
+        else:
+            at = len(stem) if after is None else min(after + 1, len(stem))
+            content["stem"] = [*stem[:at], {"type": "figure", "fig": fig["id"]}, *stem[at:]]
     p.content = content
     _bump(p)
     enqueue(session, owner, "figure_clean", "figure", fig["id"])
@@ -661,7 +790,24 @@ def delete_figure(session, owner: str, pid: str, fid: str) -> dict:
         r for r in meta.get("removed_figures") or [] if r.get("id") != fid]
     p.ocr_meta = {**meta, "removed_figures": removed[:MAX_REMOVED_FIGURES]}
     content = strip_split(p.content, fid) if split_figure(p.content, fid) else p.content
-    content = {**content, "stem": [b for b in content.get("stem") or []   # 이 그림의 자리표시도 함께 뺀다
+    def _strip_box_fig(b):
+        if not is_box_block(b):
+            return b
+        paras = b.get("paragraphs") or []
+        kept = []
+        changed = False
+        for para in paras:
+            inls = line_inlines(para)
+            if any(is_whole_figure_inline(il) and il.get("fig") == fid for il in inls):
+                changed = True
+                rest = [il for il in inls if not (is_whole_figure_inline(il) and il.get("fig") == fid)]
+                if rest:
+                    kept.append({"inlines": rest})
+            else:
+                kept.append(para)
+        return {**b, "paragraphs": kept or [{"inlines": []}]} if changed else b
+
+    content = {**content, "stem": [_strip_box_fig(b) for b in content.get("stem") or []   # 이 그림의 자리표시(본문·상자 안)도 함께 뺀다
                                    if not (isinstance(b, dict) and b.get("type") == "figure" and b.get("fig") == fid)]}
     p.content = {**content, "figures": [f for f in content["figures"] if f.get("id") != fid]}
     p.search_text = search_text(p.content)

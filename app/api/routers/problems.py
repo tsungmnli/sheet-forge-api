@@ -19,7 +19,7 @@ from ..problems.schemas_math import MathCheckOut
 from ..problems.schemas_problem import (ERR_COMMON, ERR_LOCKED, ERR_WRITE, ETAG_HEADER, NeighborsOut, ProblemOut, _err,
                                ok)
 from ..exams.schemas_web import (ChoiceSplitIn, ContentPutIn, FigureAddIn, FigureCleanLevelIn, FigureEraseColorsIn, FigureRedrawIn,
-                           FigureRegionIn)
+                           FigureRegionIn, ProblemMergeIn)
 from ..usage.schemas_usage import RedrawPromptOut
 from ..core.settings import Settings
 
@@ -89,10 +89,21 @@ def delete_problem(pid: str, unpick: bool = False, owner: str = Depends(current_
     return Response(status_code=204)
 
 
+@router.post("/problems/{pid}/merge", response_model=ProblemOut, responses={**ok(), **ERR_LOCKED})
+def merge_problems(pid: str, body: ProblemMergeIn, response: Response, version: int = Depends(require_if_match),
+                   owner: str = Depends(current_user), session: Session = Depends(get_session),
+                   store=Depends(get_store)):
+    """같은 시험지의 다른 문제 내용(문단·소문항·상자·표·그림)을 이 문제 뒤에 이어 붙인다."""
+    return _with_etag(svc.merge_problems(
+        session, store, owner, pid, version, body.source_ids, body.as_sub, body.remove_sources,
+    ), response)
+
+
 @router.post("/problems/{pid}/figures", status_code=202, response_model=ProblemOut, responses={**ok(202), **ERR_WRITE})
 def add_figure(pid: str, body: FigureAddIn, response: Response, owner: str = Depends(current_user),
                session: Session = Depends(get_session)):
-    return _with_etag(svc.add_figure(session, owner, pid, body.bbox, body.placement, body.width_mm, body.after), response)
+    return _with_etag(svc.add_figure(session, owner, pid, body.bbox, body.placement, body.width_mm,
+                                     body.after, body.box_block, body.box_after), response)
 
 
 @router.put("/problems/{pid}/figures/{fid}/choice-split", response_model=ProblemOut, responses={**ok(), **ERR_WRITE})

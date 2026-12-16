@@ -137,6 +137,7 @@ class FigureOut(_OpenOut):
     auto_placed: bool = False                     # 읽을 때 서버가 본문 속 자리를 정한 그림이면 True(사용자가 확인하거나 옮기면 해제)
     width_mm: float | None = None
     bbox: list[float] | None = None
+    crop_url: str | None = None                   # 다른 문제에서 합쳐 온 그림의 원본 크롭 주소(범위 고치기용)
     caption: list[InlineOut] | None = None        # 그림 캡션(없으면 캡션 없음). 위치·정렬은 없으면 아래·가운데
     caption_pos: Literal["top", "bottom"] | None = None
     caption_align: Literal["left", "center", "right"] | None = None
@@ -152,6 +153,11 @@ class ContentOut(_OpenOut):
     figures: list[FigureOut] = []
 
 
+class ExtraCropOut(BaseModel):
+    url: str
+    label: str = ""
+
+
 class ProblemSourceOut(BaseModel):
     page_id: str
     segment_id: str
@@ -159,6 +165,7 @@ class ProblemSourceOut(BaseModel):
     number: str | None = None
     kind: Literal["essay", "normal"] | None = None
     crop_url: str | None = None
+    extra_crops: list[ExtraCropOut] = []   # 다른 문제를 합쳐 가져온 추가 원본 크롭
     crop_stale: bool = False   # 원본을 자른 뒤에 칸 영역을 고쳤다(다시 읽기로 새 범위를 반영)
 
 

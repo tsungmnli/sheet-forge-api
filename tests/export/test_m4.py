@@ -22,7 +22,13 @@ def make_png(w, h):
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
-IMAGES = {"a": ImageData(make_png(40, 30), 400, 300), "b": ImageData(make_png(20, 20), 200, 200)}
+IMAGES = {
+    "a": ImageData(make_png(40, 30), 400, 300),
+    "b": ImageData(make_png(20, 20), 200, 200),
+    "tall": ImageData(make_png(20, 40), 200, 400),
+    "wide": ImageData(make_png(40, 20), 400, 200),
+    "small": ImageData(make_png(20, 17), 200, 170),
+}
 provider = IMAGES.get
 
 
@@ -146,3 +152,47 @@ class TestFigures(unittest.TestCase):
         f = {"id": "f", "raw_ref": "b", "clean_ref": "a", "use": "raw"}
         r = run([prob([f])])
         self.assertEqual(parts(r)["BinData/image1.png"], IMAGES["b"].png)
+
+    def test_auto_size_from_bbox_wide_and_tall(self):
+        # 2단 A4(단 폭 약 91mm): 가로로 긴 그림(원본 폭 92%)은 넓고 좌우 여유 있게, 세로로 긴 그림은 52mm 이내로
+        two_col = {"columns": {"count": 2}}
+        r_wide = run([prob([fig("wide", bbox=[0.04, 0.2, 0.96, 0.8])])], two_col)
+        w_wide, h_wide = (int(x) * 25.4 / 7200 for x in pic_sizes(sec(r_wide))[0])
+        self.assertGreater(w_wide, 75)   # 기존 고정 60mm보다 충분히 넓다
+        self.assertLessEqual(w_wide, r_wide.layout["col_w_mm"] * 0.92 + 0.1)  # 좌우 여유 유지
+
+        r_tall = run([prob([fig("tall", bbox=[0.32, 0.2, 0.68, 0.9])])], two_col)
+        w_tall, h_tall = (int(x) * 25.4 / 7200 for x in pic_sizes(sec(r_tall))[0])
+        self.assertLess(w_tall, 32)      # 기존 60mm×120mm처럼 거대해지지 않는다
+        self.assertLessEqual(h_tall, 52.5)
+
+        # 원본에서 아주 작은 도형(25% 폭)도 최소 가독 크기(34mm) 이상으로 나온다
+        r_small = run([prob([fig("small", bbox=[0.35, 0.3, 0.60, 0.7])])], two_col)
+        w_sm, h_sm = (int(x) * 25.4 / 7200 for x in pic_sizes(sec(r_small))[0])
+        self.assertAlmostEqual(max(w_sm, h_sm), 34.0, delta=0.5)
+
+        # 1단(약 190mm)에서도 기준 단 폭(92mm)으로 제한해 과도하게 커지지 않는다
+        r_one = run([prob([fig("wide", bbox=[0.04, 0.2, 0.96, 0.8])])], {"columns": {"count": 1}})
+        w_one = int(pic_sizes(sec(r_one))[0][0]) * 25.4 / 7200
+        self.assertLess(w_one, 90)
+
+    def test_explicit_width_caps_tall_portrait_height(self):
+        # 고정 크기(예: 보통 60mm)라도 세로로 긴 그림(H/W=2)은 높이가 60mm를 넘지 않게 맞춘다
+        r = run([prob([fig("tall", width_mm=60)])], {"columns": {"count": 2}})
+        w_mm, h_mm = (int(x) * 25.4 / 7200 for x in pic_sizes(sec(r))[0])
+        self.assertAlmostEqual(h_mm, 60.0, delta=0.5)
+        self.assertAlmostEqual(w_mm, 30.0, delta=0.5)
+
+    def test_standalone_figure_is_centered_with_tight_line_spacing(self):
+        # 단독 그림 문단은 가운데 정렬 + 줄 간격 100%로 내보낸다
+        r = run([prob([fig("a", bbox=[0.2, 0.2, 0.8, 0.7])])], {"columns": {"count": 2}})
+        p = parts(r)
+        s_xml = p["Contents/section0.xml"].decode()
+        h_xml = p["Contents/header.xml"].decode()
+        m = re.search(r'<hp:p [^>]*paraPrIDRef="(\d+)"[^>]*>(?:(?!</hp:p>).)*<hp:pic ', s_xml, re.S)
+        self.assertIsNotNone(m)
+        pid = m.group(1)
+        pm = re.search(rf'<hh:paraPr id="{pid}" .*?</hh:paraPr>', h_xml, re.S)
+        self.assertIsNotNone(pm)
+        self.assertIn('<hh:align horizontal="CENTER"', pm.group(0))
+        self.assertIn('<hh:lineSpacing type="PERCENT" value="100"', pm.group(0))

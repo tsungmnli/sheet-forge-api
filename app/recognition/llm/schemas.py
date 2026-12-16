@@ -64,8 +64,10 @@ READ_SCHEMA = {
         "figures": {"type": "array", "items": {
             "type": "object",
             "properties": {"box_2d": _BOX, "placement": {"type": "string", "enum": ["after_stem", "after_choices"]},
-                           "after_blocks": {"type": "integer", "nullable": True}},   # 그림 바로 위까지 stem에 적은 블록 수. 모르면 null
-            "required": ["box_2d", "placement", "after_blocks"]}},
+                           "after_blocks": {"type": "integer", "nullable": True},   # 그림 바로 위까지 stem에 적은 블록 수. 상자 안 그림이거나 모르면 null
+                           "in_box_block": {"type": "integer", "nullable": True},   # 그림이 상자(type=box) 안에 있으면 그 상자의 stem 인덱스(0부터). 상자 밖이면 null
+                           "after_box_paragraphs": {"type": "integer", "nullable": True}},   # 상자 안 그림일 때 그림 바로 위까지 상자 안에 적은 문단 수(0부터). 상자 밖이면 null
+            "required": ["box_2d", "placement", "after_blocks", "in_box_block", "after_box_paragraphs"]}},
         "uncertain": {"type": "array", "items": {
             "type": "object",
             "properties": {"where": {"type": "string"}, "reason": {"type": "string"}},

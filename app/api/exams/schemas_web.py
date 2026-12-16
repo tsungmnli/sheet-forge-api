@@ -245,8 +245,10 @@ class FigureAddIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     bbox: list[float] = Field(min_length=4, max_length=4)
     placement: Literal["after_stem", "after_choices"] = "after_stem"
-    width_mm: float = Field(60, ge=5, le=400)
+    width_mm: float | None = Field(None, ge=5, le=400)
     after: int | None = Field(None, ge=0, le=200)   # 본문 블록 번호. 이 블록 바로 아래에 그림 자리를 만든다(없으면 본문 맨 끝)
+    box_block: int | None = Field(None, ge=0, le=200)   # 상자 블록 번호. 지정하면 그 상자 안에 그림 줄을 넣는다
+    box_after: int | None = Field(None, ge=0, le=200)   # 상자 안 줄 번호. 이 줄 바로 아래에 넣는다(없으면 상자 맨 끝)
 
 
 class ChoiceSplitIn(BaseModel):
@@ -272,3 +274,11 @@ class FigureEraseColorsIn(BaseModel):
 class FigureRegionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     bbox: list[float] = Field(min_length=4, max_length=4)
+
+
+class ProblemMergeIn(BaseModel):
+    """같은 시험지의 다른 문제 내용(문단·소문항·상자·표·그림)을 이 문제 뒤에 이어 붙인다."""
+    model_config = ConfigDict(extra="forbid")
+    source_ids: list[str] = Field(min_length=1, max_length=20)
+    as_sub: bool = True            # 가져온 문제의 첫 문단을 소문항으로 바꾸고 배점도 함께 옮긴다
+    remove_sources: bool = True    # 합친 뒤 원본 문제를 목록에서 뺀다(휴지통에서 복구 가능)

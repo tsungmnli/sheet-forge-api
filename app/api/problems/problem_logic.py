@@ -9,7 +9,7 @@ from ...export.math.blank_box import merge_split_math
 from ...export.math.convert import convert
 from ...export.math.parser import unslash_circled
 from ..core.errors import ApiError
-from .choice_split import is_box_piece, stem_box_inlines
+from .choice_split import is_box_piece, is_whole_figure_inline, stem_box_inlines
 from .schemas_content import ContentIn
 from .stem_blocks import clean_caption, iter_stem_inlines, normalize_block, stem_groups
 
@@ -90,6 +90,13 @@ def normalize_content(content_in: ContentIn, stored_figures: list | None = None,
     c = content_in.model_dump(exclude_none=True)
     c.setdefault("stem", [])
     c.setdefault("figures", [])
+    # exclude_none이 width_mm=None(자동 크기)을 지우므로, 요청에 명시된 null은 복원한다
+    for dumped, raw_fig in zip(c["figures"], content_in.figures or []):
+        if isinstance(raw_fig, dict):
+            if "width_mm" in raw_fig and raw_fig["width_mm"] is None:
+                dumped["width_mm"] = None
+        elif "width_mm" in getattr(raw_fig, "model_fields_set", ()) and raw_fig.width_mm is None:
+            dumped["width_mm"] = None
     c.setdefault("choices", {"items": [], "layout": "auto"})
     c["choices"].setdefault("items", [])
     c["choices"].setdefault("layout", "auto")
@@ -97,18 +104,36 @@ def normalize_content(content_in: ContentIn, stored_figures: list | None = None,
         raise _bad("문단이나 선택지가 너무 많아요.")
     c["stem"] = [normalize_block(b, _bad) for b in c["stem"]]   # 상자·표는 저장 모양으로 맞추고 모양을 검사한다
     fig_ids, seen_fig, stem = {f.get("id") for f in stored_figures or []}, set(), []
-    for b in c["stem"]:   # 그림 자리표시: 없는 그림(다른 곳에서 지운 그림)과 두 번째 자리표시는 오류 없이 뺀다
+    for b in c["stem"]:   # 그림 자리표시(본문·상자 안): 없는 그림(다른 곳에서 지운 그림)과 두 번째 자리표시는 오류 없이 뺀다
         if b.get("type") == "figure":
             if b["fig"] not in fig_ids or b["fig"] in seen_fig:
                 continue
             seen_fig.add(b["fig"])
+        elif b.get("type") == "box":
+            new_paras = []
+            for p in b.get("paragraphs") or []:
+                inls = p.get("inlines") or []
+                if any(is_whole_figure_inline(il) for il in inls):
+                    kept = []
+                    for il in inls:
+                        if is_whole_figure_inline(il):
+                            fid = il["fig"]
+                            if fid not in fig_ids or fid in seen_fig:
+                                continue
+                            seen_fig.add(fid)
+                        kept.append(il)
+                    if kept:
+                        new_paras.append({**p, "inlines": kept})
+                else:
+                    new_paras.append(p)
+            b = {**b, "paragraphs": new_paras or [{"inlines": []}]}
         stem.append(b)
     c["stem"] = stem
     valid_refs = set(stored_refs)   # 선택지 그림 나누기로 만든 그림 ref
     for f in stored_figures or []:
         valid_refs.update(v for v in (f.get("id"), f.get("raw_ref"), f.get("clean_ref")) if v)
     n = 0
-    for _, inl in iter_inlines(c):
+    for path, inl in iter_inlines(c):
         n += 1
         t = inl.get("t")
         if t not in INLINE_TYPES:
@@ -130,10 +155,14 @@ def normalize_content(content_in: ContentIn, stored_figures: list | None = None,
         if t == "image":
             inl.pop("url", None)   # 보여 주기용 값이라 저장하지 않는다
             inl.pop("rect", None)
-            if inl.get("fig") is not None:   # 상자 조각: 나눈 그림과 그 상자 번호여야 한다
-                boxes = next(((f.get("choice_split") or {}).get("boxes") for f in stored_figures or []
-                              if f.get("id") == inl["fig"] and isinstance(f.get("choice_split"), dict)), None)
-                if not isinstance(inl.get("box"), int) or not boxes or not 0 <= inl["box"] < len(boxes):
+            if inl.get("fig") is not None:
+                if inl.get("box") is not None:   # 상자 조각: 나눈 그림과 그 상자 번호여야 한다
+                    boxes = next(((f.get("choice_split") or {}).get("boxes") for f in stored_figures or []
+                                  if f.get("id") == inl["fig"] and isinstance(f.get("choice_split"), dict)), None)
+                    if not isinstance(inl.get("box"), int) or not boxes or not 0 <= inl["box"] < len(boxes):
+                        raise ApiError(422, "FIGURE_REF_INVALID")
+                elif not (path.startswith("stem/") and "/paragraphs/" in path) or inl["fig"] not in fig_ids:
+                    # 통째 그림 자리표시는 상자 줄 안에서만 쓸 수 있다
                     raise ApiError(422, "FIGURE_REF_INVALID")
     if n > MAX_INLINES:
         raise _bad("한 문제에 넣을 수 있는 조각 수를 넘었어요.")
@@ -176,9 +205,12 @@ def merge_figures(submitted: list, stored: list) -> list:
                 clean_caption({**new, **{k: f[k] for k in ("caption", "caption_pos", "caption_align") if k in f}}, new, _bad)
             if "width_mm" in f:
                 w = f["width_mm"]
-                if isinstance(w, bool) or not isinstance(w, (int, float)) or not 5 <= w <= 400:
+                if w is None:
+                    new["width_mm"] = None
+                elif isinstance(w, bool) or not isinstance(w, (int, float)) or not 5 <= w <= 400:
                     raise _bad("그림 너비 값이 올바르지 않아요.")
-                new["width_mm"] = w
+                else:
+                    new["width_mm"] = w
         out.append(new)
     return out
 

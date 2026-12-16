@@ -28,7 +28,13 @@ def choice_refs(content) -> list:
 
 
 def is_box_piece(il) -> bool:
-    return isinstance(il, dict) and il.get("t") == "image" and il.get("fig") is not None
+    """그림 나누기(choice_split)로 만든 조각: fig와 box(상자 번호)가 모두 있다."""
+    return isinstance(il, dict) and il.get("t") == "image" and il.get("fig") is not None and il.get("box") is not None
+
+
+def is_whole_figure_inline(il) -> bool:
+    """상자 안에 통째로 넣은 그림 자리표시: fig만 있고 box(나누기 번호)가 없다."""
+    return isinstance(il, dict) and il.get("t") == "image" and il.get("fig") is not None and il.get("box") is None
 
 
 BOGI_LABELS = "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊ"

@@ -20,7 +20,7 @@ from .segment import shrink_for_segment
 
 log = logging.getLogger("sheet_forge.recognition")
 
-PROMPT_VERSION = "read_v45"
+PROMPT_VERSION = "read_v46"
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / (PROMPT_VERSION + ".md")
 READ_LONG_SIDE = 1000       # 설계 6.1: 크롭을 긴 변 약 1,000px로(작으면 확대하지 않는다)
 DEFAULT_MAX_OUTPUT = 4096   # 설계는 약 2,000. 추론 설정(B5-3b)이 정해지기 전이라 넉넉히 둔다
@@ -174,6 +174,10 @@ def _blocks(v):
     return [x for x in (_block(b) for b in _merge_split_boxes(v)) if x is not None]
 
 
+def _nonneg_int(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
 def _figure(f):
     box = f.get("box_2d") if isinstance(f, dict) else None
     if not isinstance(box, (list, tuple)) or len(box) != 4:
@@ -185,9 +189,14 @@ def _figure(f):
     if not all(math.isfinite(x) for x in nums):
         return None
     pl = f.get("placement")
-    ab = f.get("after_blocks")
-    ab = ab if isinstance(ab, int) and not isinstance(ab, bool) and ab >= 0 else None   # 본문 속 자리(없으면 None)
-    return {"box_2d": nums, "placement": pl if pl in ("after_stem", "after_choices") else "after_stem", "after_blocks": ab}
+    ab = _nonneg_int(f.get("after_blocks"))   # 본문 속 자리(없으면 None)
+    ib = _nonneg_int(f.get("in_box_block"))   # 상자 안 자리: 그 상자의 stem 인덱스(없으면 None)
+    abp = _nonneg_int(f.get("after_box_paragraphs")) if ib is not None else None
+    out = {"box_2d": nums, "placement": pl if pl in ("after_stem", "after_choices") else "after_stem", "after_blocks": ab}
+    if ib is not None:
+        out["in_box_block"] = ib
+        out["after_box_paragraphs"] = abp
+    return out
 
 
 def _points(v):

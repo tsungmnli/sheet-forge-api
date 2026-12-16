@@ -187,6 +187,31 @@ class Export(unittest.TestCase):
         self.assertEqual(validate_package(r.hwpx_bytes), [])
         self.assertEqual(r.report.stats["boxes"], 0)
 
+    def test_whole_figure_inside_box_not_duplicated(self):
+        from tests.export.test_m4 import IMAGES
+        p = {"id": "p_boxfig", "status": "confirmed", "content": {
+            "stem": [
+                {"type": "paragraph", "inlines": [t("오각형의 내각의 합을 구하는 과정이다.")]},
+                {"type": "box", "title": "", "paragraphs": [
+                    line(t("오각형의 한 꼭짓점에서 그을 수 있는 대각선의 개수는 2개이다.")),
+                    line({"t": "image", "fig": "fig_1"}),
+                    line(t("삼각형의 내각의 크기의 합은 180°이다.")),
+                ]},
+            ],
+            "figures": [{"id": "fig_1", "clean_ref": "a", "use": "clean", "placement": "after_stem",
+                         "bbox": [0.35, 0.3, 0.65, 0.7]}],
+        }}
+        r = export_hwpx(ExportRequest([p], {"columns": {"count": 2, "gap_mm": None}}, META, IMAGES.get))
+        self.assertEqual(validate_package(r.hwpx_bytes), [])
+        self.assertEqual(r.report.stats["figures"], 1)   # 상자 밖에 중복 출력되지 않는다
+        sec = section(r)
+        rect = next(sec.iter(f"{{{HP}}}rect"))
+        # 그림(hp:pic)이 상자(hp:rect) 내부에 들어 있고, 위·아래 글 문단과 함께 3문단이다
+        pics_in_box = list(rect.iter(f"{{{HP}}}pic"))
+        self.assertEqual(len(pics_in_box), 1)
+        paras = list(rect.find(f"{{{HP}}}drawText").iter(f"{{{HP}}}p"))
+        self.assertEqual(len(paras), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

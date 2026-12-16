@@ -107,6 +107,8 @@ def _para_id(reg: StyleRegistry, layout: LayoutContext, s: ParagraphSpec) -> int
         return reg.para(ParaKey("LEFT", s.keep_with_next, s.keep_lines, tab, 100 if s.pic_line else 0, gap))
     if s.role == "caption":  # 그림·상자 캡션: 글 크기 그대로, 정렬은 선생님이 고른 값(기본 가운데)
         return reg.para(ParaKey(s.align or "CENTER", s.keep_with_next, s.keep_lines, 0, 0, gap))
+    if s.role == "figure":  # 단독 그림: 가운데 정렬 + 줄 간격 100%(그림 아래 불필요한 여백 방지, 표·캡션·상자 안 그림과 통일)
+        return reg.para(ParaKey("CENTER", s.keep_with_next, s.keep_lines, 0, 100, gap))
     if s.role == "table":  # 표: 칸 안 문단은 가운데 정렬, 표를 담는 문단도 가운데 정렬
         b = s.parts[0]
         b.cell_pr = reg.para(ParaKey("CENTER", False, False))
@@ -134,6 +136,10 @@ def _para_id(reg: StyleRegistry, layout: LayoutContext, s: ParagraphSpec) -> int
             mark = b.line_marks[i] if i < len(b.line_marks) else ""
             if mark == "pic":
                 return reg.para(ParaKey("LEFT", False, False, tab, 100))
+            if mark == "pic_center":
+                return reg.para(ParaKey("CENTER", False, False, 0, 100))
+            if mark.startswith("cap_"):
+                return reg.para(ParaKey(mark[4:].upper(), False, False, 0))
             if mark == "gap":
                 return reg.para(ParaKey("LEFT", False, False, tab, 0, round(layout.font_hwp * BOX_ROW_GAP_EM)))
             return reg.para(ParaKey("LEFT", False, False, tab, 0, 0, kind, group)) if kind else b.body_pr

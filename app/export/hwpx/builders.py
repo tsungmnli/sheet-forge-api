@@ -595,11 +595,23 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
     max_em = _max_eq_em(layout)
     # 그림 먼저 확인: 하나라도 못 찾으면 문항을 통째로 제외한다(None) [설계 13장 FIGURE_MISSING]
     figs = {"after_stem": [], "after_choices": []}
-    marked = {b.get("fig") for b in content.get("stem") or [] if isinstance(b, dict) and b.get("type") == "figure"}
+    stem_blocks = content.get("stem") or []
+    marked = {b.get("fig") for b in stem_blocks if isinstance(b, dict) and b.get("type") == "figure"}
+    box_fig_ids = {
+        il.get("fig")
+        for b in stem_blocks if isinstance(b, dict) and b.get("type") == "box"
+        for p in b.get("paragraphs") or []
+        for il in ((p.get("inlines") if isinstance(p, dict) else p) or [])
+        if isinstance(il, dict) and il.get("t") == "image" and il.get("fig") and il.get("box") is None
+    }
     inline_pics = {}   # stem 안 그림 자리표시 블록 자리에 낼 그림 {그림 id: 그림}
+    box_figs = {}      # 상자 안에 통째로 넣은 그림 {그림 id: (fig dict, figures 인덱스)}
     missing = False
     for k, fig in enumerate(content.get("figures") or []):
         if fig.get("choice_split"):   # 선택지 그림으로 나눈 그림은 선택지 쪽으로 나간다
+            continue
+        if fig.get("id") in box_fig_ids:
+            box_figs[fig["id"]] = (fig, k)
             continue
         place = fig.get("placement") or "after_stem"
         if place not in figs:
@@ -665,7 +677,7 @@ def build_problem_paragraphs(problem: dict, number_text: str, report: ExportRepo
                 after_obj = False
             continue
         if block.get("type") == "box":
-            spec = _box_spec(block, bi, pid, report, layout, images)
+            spec = _box_spec(block, bi, pid, report, layout, images, box_figs, default_fig_mm)
             if spec is False:   # 상자 안 그림을 못 찾음(FIGURE_MISSING 보고됨)
                 return None
             if spec is not None:
@@ -866,7 +878,7 @@ BOX_ROW_GAP_EM = 0.6    # 그림 행 사이 간격(글자 크기 배수)
 
 
 def _box_picture(il: dict, bi: int, pid, report: ExportReport, images, max_w: float):
-    """상자 안 그림 inline({"t":"image","ref":...,"width_mm":...}) → Picture. 못 찾으면 None. 칸 폭을 넘으면 비율 유지로 줄인다."""
+    """상자 안 그림 inline({"t":"image","ref":...,"width_mm":...}) → Picture. 못 찾으면 None. 칸 폭·높이 상한을 넘으면 비율 유지로 줄인다."""
     where = f"stem[{bi}].box.image"
     img, why = load_image(images, il.get("ref"))
     if img is None:
@@ -877,6 +889,10 @@ def _box_picture(il: dict, bi: int, pid, report: ExportReport, images, max_w: fl
         report.add("FIGURE_SHRUNK", "info", f"상자 안 그림 폭 {int(req)}을 칸 폭 {int(max_w)}에 맞춰 줄임", pid, where)
     w = max(1, int(min(req, max_w)))
     h = max(1, round(w * img.height_px / img.width_px))
+    max_h = min(max_w * 1.15, mm_to_hwp(FIG_AUTO_MAX_H_MM))
+    if h > max_h:
+        h = max(1, int(max_h))
+        w = max(1, round(h * img.width_px / img.height_px))
     return Picture(img.png, w, h, 0, img.width_px * PX_HWP, img.height_px * PX_HWP)
 
 
@@ -906,7 +922,11 @@ def _box_grid_cols(specs: list, text_w: float, font: int, pct: int, ratio: float
     return TablePart(rows=rows, col_w=[cell] * n, row_h=row_h, flat=True, cell_lists=lists), plan
 
 
-def _box_spec(block: dict, bi: int, pid, report: ExportReport, layout, images=None):
+def _is_whole_fig_inline(il) -> bool:
+    return isinstance(il, dict) and il.get("t") == "image" and il.get("fig") is not None and il.get("box") is None
+
+
+def _box_spec(block: dict, bi: int, pid, report: ExportReport, layout, images=None, box_figs=None, default_fig_mm=None):
     """box 블록({"type":"box","title":"<보기>" | "","paragraphs":[{"inlines":[...]} | [...], ...]}) → 상자 문단.
     title이 비어 있거나 없으면 제목 없는 상자(글상자 하나)로, 있으면 <보기> 상자(묶음 개체)로 만든다.
     상자 폭은 들어갈 단의 폭을 따르고(1·2·3단), 제목은 윗선 위 가로·세로 가운데에 놓는다.
@@ -922,11 +942,31 @@ def _box_spec(block: dict, bi: int, pid, report: ExportReport, layout, images=No
     run: list = []    # 이어진 그림 칸 [(문단 번호, 기호 inline, 그림 inline)] — 한 번에 행으로 배치한다
     missing = []
 
+    def _resolve_box_img(il, limit_w):
+        if _is_whole_fig_inline(il):
+            entry = (box_figs or {}).get(il["fig"])
+            if entry is None:
+                return None, None
+            fig, fk = entry
+            box_layout = replace(layout, col_w=max(1, int(limit_w))) if layout else None
+            pic = _figure_picture(fig, fk, pid, report, box_layout, images, default_fig_mm)
+            if pic is None:
+                return False, None
+            if box_layout is None and pic.width > limit_w:
+                nw = max(1, int(limit_w))
+                pic = replace(pic, width=nw, height=max(1, round(pic.height * nw / pic.width)))
+            return pic, (fig, fk)
+        pic = _box_picture(il, bi, pid, report, images, limit_w)
+        return (False if pic is None else pic), None
+
     def flush_cells():
-        """그림 칸 묶음 → 행마다 [기호 줄(탭으로 칸 구분)] + [그림 줄]. 기호가 그림 윗줄에 와야 `ㄱ.`이 그림 왼쪽 아래로 붙지 않는다."""
+        """그림 칸 묶음 → 행마다 [기호 줄(탭으로 칸 구분)] + [그림 줄]. 기호가 그림 윗줄에 와야 `ㄱ.`이 그림 왼쪽 아래로 붙지 않는다.
+        기호 없는 단독 전체 그림(상자 안 도형 등)은 1열 가운데 정렬로 낸다."""
         if not run:
             return
-        want = block.get("cols") if block.get("cols") in (1, 2, 3) else 2
+        whole_only = all(not lab and all(_is_whole_fig_inline(il) for il in img_ils) for _, lab, img_ils in run)
+        default_cols = 1 if whole_only else 2
+        want = block.get("cols") if block.get("cols") in (1, 2, 3) else default_cols
         cols = max(1, min(want, len(run)))
         while cols > 1 and text_w / cols < BOX_MIN_CELL_W:
             cols -= 1
@@ -934,14 +974,24 @@ def _box_spec(block: dict, bi: int, pid, report: ExportReport, layout, images=No
             report.add("BOX_PIC_COLS_REDUCED", "info", f"상자 폭이 좁아 그림을 {cols}열로 배치함", pid, path)
         cell_w = text_w / cols
         for r in range(0, len(run), cols):
-            labels, pics = [], []
+            labels, pics, single_fig = [], [], None
             for k, lab_inl, img_ils in run[r:r + cols]:
                 labels.append(_paragraph_parts(lab_inl, pid, report, max_em, f"{path}.paragraphs[{k}]") if lab_inl else [])
-                one = [_box_picture(il, bi, pid, report, images, cell_w / len(img_ils) - BOX_PIC_PAD) for il in img_ils]
-                if any(p is None for p in one):
-                    missing.append(1)
-                    return
-                pics.append(one)
+                pad = BOX_PIC_PAD if (cols > 1 or len(img_ils) > 1 or not whole_only) else 0
+                one = []
+                for il in img_ils:
+                    pic, meta = _resolve_box_img(il, cell_w / len(img_ils) - pad)
+                    if pic is False:
+                        missing.append(1)
+                        return
+                    if pic is not None:
+                        one.append(pic)
+                        if whole_only and cols == 1 and len(img_ils) == 1:
+                            single_fig = meta
+                if one:
+                    pics.append(one)
+            if not pics:
+                continue
             if any(labels):
                 parts = []
                 for c, lab in enumerate(labels):
@@ -950,8 +1000,18 @@ def _box_spec(block: dict, bi: int, pid, report: ExportReport, layout, images=No
             parts = []
             for c, one in enumerate(pics):
                 parts += ([TAB] if c else []) + one
-            h = max(p.height for one in pics for p in one) + font // 5
-            line_specs.append(ParagraphSpec(parts, role="body", problem_id=pid, fixed_h=h, box_mark="pic"))
+            centered = cols == 1 and not any(labels)
+            h = max(p.height for one in pics for p in one) + (font // 3 if centered else font // 5)
+            pic_spec = ParagraphSpec(parts, role="body", problem_id=pid, fixed_h=h,
+                                     box_mark="pic_center" if centered else "pic")
+            if single_fig is not None:
+                fig, fk = single_fig
+                cap, pos = _caption_spec(fig, pid, report, max_em, f"figures[{fk}].caption", "bottom", "center")
+                if cap is not None:
+                    cap.box_mark = f"cap_{(cap.align or 'CENTER').lower()}"
+                    line_specs.extend([cap, pic_spec] if pos == "top" else [pic_spec, cap])
+                    continue
+            line_specs.append(pic_spec)
         run.clear()
 
     for k, para in enumerate(block.get("paragraphs") or []):
@@ -1212,6 +1272,19 @@ def _table_spec(block: dict, bi: int, pid, report: ExportReport, layout):
 # ---------------------------------------------------------------- 그림 [설계 11장, 검증 4.7.2]
 PX_HWP = 75   # 96dpi 가정 1px ≈ 75 HWPUNIT [검증 4.7]
 
+# 자동 그림 크기 기준(mm): 원본 시험지에서 그림이 차지한 가로 비율(bbox), 가로·세로 비율, 시각 면적을 함께 본다.
+# 1단(약 190mm)에서도 그림이 과하게 커지지 않도록 기준 단 폭은 92mm(보통 2단 시험지 폭)로 제한한다.
+FIG_AUTO_REF_COL_MM = 92.0
+FIG_AUTO_MAX_W_RATIO = 0.92       # 가운데 정렬 시 좌우 여유를 남겨 단 구분선·상자 테두리에 닿지 않게 한다
+FIG_AUTO_MAX_H_MM = 52.0          # 자동 크기의 최대 높이(mm). 정사각·세로형 그림이 단을 과하게 차지하지 않게 한다
+FIG_AUTO_MAX_H_COL_RATIO = 0.58   # 상자 안·3단처럼 좁은 폭에서는 폭에 비례해 높이 상한도 함께 줄인다
+FIG_AUTO_MAX_GMEAN_MM = 56.0      # 시각 면적(√(가로×세로)) 상한(mm). 가로·세로 모두 큰 그림의 과대 팽창을 방지한다
+FIG_AUTO_MAX_GMEAN_COL_RATIO = 0.62
+FIG_AUTO_MIN_LONG_MM = 34.0       # 작은 도형도 글자·기호가 읽히도록 긴 변 최소 크기
+FIG_AUTO_MIN_LONG_COL_RATIO = 0.44
+FIG_AUTO_MIN_W_MM = 22.0          # 좁은 세로 그림의 최소 폭(높이 상한 안일 때만)
+FIG_EXPLICIT_MAX_ASPECT = 1.0     # 고정 크기(작게·보통·크게 등)를 쓸 때 세로 그림의 높이 상한(지정 크기 × 1.0)
+
 
 def _width_hwp(v):
     try:
@@ -1219,6 +1292,52 @@ def _width_hwp(v):
     except (TypeError, ValueError):
         return None
     return mm_to_hwp(mm) if mm > 0 else None
+
+
+def _bbox_rel_w(fig: dict) -> float | None:
+    """문제 크롭 안에서 그림이 차지하는 가로 비율(0~1). 유효하지 않으면 None."""
+    bbox = fig.get("bbox")
+    if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+        return None
+    try:
+        x0, _, x1, _ = (float(v) for v in bbox)
+    except (TypeError, ValueError):
+        return None
+    rel_w = x1 - x0
+    return rel_w if 0.0 < rel_w <= 1.0 else None
+
+
+def _auto_figure_width_hwp(rel_w: float, img, col_w: int) -> int:
+    """원본 시험지 가로 비율(rel_w), 종횡비, 시각 면적으로 자연스러운 표시 폭(HWPUNIT)을 정한다."""
+    col_mm = col_w * 25.4 / 7200
+    ref_col_mm = min(col_mm, FIG_AUTO_REF_COL_MM)
+    aspect = img.height_px / img.width_px
+    max_w_mm = ref_col_mm * FIG_AUTO_MAX_W_RATIO
+    max_h_mm = min(FIG_AUTO_MAX_H_MM, ref_col_mm * FIG_AUTO_MAX_H_COL_RATIO)
+    max_gmean_mm = min(FIG_AUTO_MAX_GMEAN_MM, ref_col_mm * FIG_AUTO_MAX_GMEAN_COL_RATIO)
+    min_long_mm = min(FIG_AUTO_MIN_LONG_MM, col_mm * FIG_AUTO_MIN_LONG_COL_RATIO)
+
+    w_mm = rel_w * ref_col_mm
+    h_mm = w_mm * aspect
+    long_mm = max(w_mm, h_mm)
+    if 0 < long_mm < min_long_mm:
+        scale = min_long_mm / long_mm
+        w_mm *= scale
+        h_mm *= scale
+    if w_mm > max_w_mm:
+        w_mm = max_w_mm
+        h_mm = w_mm * aspect
+    gmean = (w_mm * h_mm) ** 0.5
+    if gmean > max_gmean_mm:
+        scale = max_gmean_mm / gmean
+        w_mm *= scale
+        h_mm *= scale
+    if h_mm > max_h_mm:
+        w_mm = max_h_mm / aspect
+    if w_mm < FIG_AUTO_MIN_W_MM and FIG_AUTO_MIN_W_MM * aspect <= max_h_mm:
+        w_mm = FIG_AUTO_MIN_W_MM
+    w_mm = min(w_mm, col_mm)
+    return max(1, mm_to_hwp(w_mm))
 
 
 def _figure_picture(fig: dict, k: int, pid, report: ExportReport, layout, images, default_mm):
@@ -1229,11 +1348,25 @@ def _figure_picture(fig: dict, k: int, pid, report: ExportReport, layout, images
     if img is None:
         report.add("FIGURE_MISSING", "error", f"{why} — 문항을 제외함", pid, where)
         return None
-    req = _width_hwp(fig.get("width_mm")) or _width_hwp(default_mm) or img.width_px * PX_HWP
     col_w = layout.col_w if layout else float("inf")
-    w = min(req, col_w)
-    if w < req:  # 단 폭을 넘는 그림은 한글이 줄여 주지 않으므로 비율 유지로 축소 [검증 4.7.2]
-        report.add("FIGURE_SHRUNK", "info", f"그림 폭 {req}을 단 폭 {col_w}에 맞춰 줄임", pid, where)
+    explicit = _width_hwp(fig.get("width_mm")) or _width_hwp(default_mm)
+    if explicit is not None:
+        w = min(explicit, col_w)
+        if w < explicit:  # 단 폭을 넘는 그림은 한글이 줄여 주지 않으므로 비율 유지로 축소 [검증 4.7.2]
+            report.add("FIGURE_SHRUNK", "info", f"그림 폭 {explicit}을 단 폭 {col_w}에 맞춰 줄임", pid, where)
+        aspect = img.height_px / img.width_px
+        max_h = w * FIG_EXPLICIT_MAX_ASPECT
+        if w * aspect > max_h:  # 세로로 긴 그림은 높이가 지정 크기의 1.15배를 넘지 않게 비율 유지로 맞춘다
+            w = max_h / aspect
+    else:
+        rel_w = _bbox_rel_w(fig)
+        if rel_w is not None and layout is not None:
+            w = _auto_figure_width_hwp(rel_w, img, layout.col_w)
+        else:
+            req = img.width_px * PX_HWP
+            w = min(req, col_w)
+            if w < req:  # 단 폭을 넘는 그림은 한글이 줄여 주지 않으므로 비율 유지로 축소 [검증 4.7.2]
+                report.add("FIGURE_SHRUNK", "info", f"그림 폭 {req}을 단 폭 {col_w}에 맞춰 줄임", pid, where)
     w = max(1, int(w))
     h = max(1, round(w * img.height_px / img.width_px))
     if layout:
